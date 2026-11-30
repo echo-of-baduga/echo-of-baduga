@@ -425,3 +425,7 @@ Password reset request. User: krishnangilla@gmail.com | Mobile: +919843464779 | 
 Password reset request. User: chanvi@gmail.com | Mobile:  | Token: d344178a679e5b875e33f5fa503a38f6 | Link: http://10.103.13.100/echobaduga/index.html?action=reset_password&email=chanvi%40gmail.com&token=d344178a679e5b875e33f5fa503a38f6 | Real Sent: YES
 Password reset request. User: mithu@gmail.com | Mobile: 6381547344 | Token: d7fe58876e3cb6ba64010b6e29d72f0c | Link: http://10.103.13.100/echobaduga/index.html?action=reset_password&email=mithu%40gmail.com&token=d7fe58876e3cb6ba64010b6e29d72f0c | Real Sent: YES
 Password reset request. User: mithu@gmail.com | Mobile: 6381547344 | Token: f47f58c0ccea04a3d4a7fdd1d2d3c7f1 | Link: http://localhost/echobaduga/index.html?action=reset_password&email=mithu%40gmail.com&token=f47f58c0ccea04a3d4a7fdd1d2d3c7f1 | Real Sent: YES
+[2026-10-28 13:57:34] OTP for navaneethm719@gmail.com (Navaneeth): 612055
+[2026-10-28 14:00:12] OTP for navaneethm719@gmail.com (Navaneeth): 518885
+[2026-10-28 14:07:57] OTP for navaneethm719@gmail.com (Navaneeth): 917069
+[2026-11-29 14:24:35] OTP for navaneethm719@gmail.com (Navaneeth): 421193

@@ -83,9 +83,9 @@ if ($song_count === 0) {
 // ── EMAIL & SMS DELIVERY CONFIGURATION ──
 define('SMTP_HOST', 'ssl://smtp.gmail.com'); // e.g. ssl://smtp.gmail.com for port 465, or tls://smtp.gmail.com for 587
 define('SMTP_PORT', 465);
-define('SMTP_USER', 'echoofbaduga@gmail.com');  // Enter your Gmail/SMTP email address
+define('SMTP_USER', 'echoofbadugaa@gmail.com');  // Enter your Gmail/SMTP email address
 define('SMTP_PASS', 'YOUR_SMTP_PASSWORD');                      // Enter your Gmail App Password
-define('SMTP_EMAIL_FROM', 'echoofbaduga@gmail.com');
+define('SMTP_EMAIL_FROM', 'echoofbadugaa@gmail.com');
 
 define('TWILIO_SID', 'YOUR_TWILIO_SID');     // Enter your Twilio Account SID
 define('TWILIO_TOKEN', 'YOUR_TWILIO_TOKEN');   // Enter your Twilio Auth Token
@@ -432,19 +432,22 @@ switch ($action) {
         if ($res && $res->num_rows > 0) {
             $u = $res->fetch_assoc();
             
-            // Generate a secure 32-character token
-            $token = bin2hex(random_bytes(16));
+            // Generate or extract a 6-digit verification code
+            $otp_code = (!empty($input['otp']) && preg_match('/^[0-9]{6}$/', $input['otp'])) 
+                ? $conn->real_escape_string($input['otp']) 
+                : sprintf("%06d", mt_rand(100000, 999999));
+            
             // Set expiry to 1 hour from now
             $expiry = date('Y-m-d H:i:s', strtotime('+1 hour'));
             
-            $conn->query("UPDATE users SET otp_code='$token', otp_expiry='$expiry' WHERE id=" . $u['id']);
+            $conn->query("UPDATE users SET otp_code='$otp_code', otp_expiry='$expiry' WHERE id=" . $u['id']);
             
             // Construct the real reset link dynamically
             $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' || $_SERVER['SERVER_PORT'] == 443) ? "https://" : "http://";
             $domainName = $_SERVER['HTTP_HOST'];
             $scriptUri = $_SERVER['REQUEST_URI'];
             $baseDir = preg_replace('/api\/api\.php.*/', '', $scriptUri);
-            $resetLink = $protocol . $domainName . $baseDir . "player.html?action=reset_password&email=" . urlencode($u['email']) . "&token=" . $token;
+            $resetLink = $protocol . $domainName . $baseDir . "player.html?action=reset_password&email=" . urlencode($u['email']) . "&token=" . $otp_code;
             
             // Check if identity entered is a mobile number (contains only digits and optional +)
             $is_mobile = preg_match('/^\+?[0-9]{10,15}$/', $identity);
@@ -456,12 +459,12 @@ switch ($action) {
                 if (preg_match('/^[0-9]{10}$/', $targetMobile)) {
                     $targetMobile = '+91' . $targetMobile;
                 }
-                $sms_message = "Reset your Echo of Baduga password using this link: $resetLink";
+                $sms_message = "Your Echo of Baduga password reset verification code is: $otp_code";
                 $sent = send_sms($targetMobile, $sms_message);
             } else {
                 // Otherwise, send email to the user's registered email address
                 $targetEmail = $u['email'];
-                $subject = "Echo of Baduga - Reset Your Password";
+                $subject = "Echo of Baduga - Password Reset Verification Code";
                 $logoUrl = $protocol . $domainName . $baseDir . "assets/logo.png";
                 $message = "
                     <div style='background-color: #0b0c10; padding: 40px 20px; font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, Helvetica, Arial, sans-serif;'>
@@ -469,18 +472,19 @@ switch ($action) {
                             <div style='text-align: center; margin-bottom: 24px;'>
                                 <img src='$logoUrl' alt='Echo of Baduga Logo' style='width: 80px; height: 80px; border-radius: 50%; border: 3px solid #10b981; padding: 3px; background-color: #0b0c10; display: inline-block;'>
                                 <h1 style='color: #ffffff; font-size: 24px; margin: 12px 0 4px; font-weight: 700; letter-spacing: 0.5px;'>Echo of Baduga</h1>
-                                <p style='color: #10b981; font-size: 11px; text-transform: uppercase; margin: 0; font-weight: 700; letter-spacing: 1px;'>Security Service</p>
+                                <p style='color: #10b981; font-size: 11px; text-transform: uppercase; margin: 0; font-weight: 700; letter-spacing: 1px;'>Security Verification</p>
                             </div>
                             <div style='height: 1px; background: linear-gradient(to right, transparent, #10b981, transparent); margin-bottom: 24px;'></div>
-                            <h2 style='color: #ffffff; font-size: 18px; margin-top: 0; font-weight: 600;'>Reset Your Password</h2>
+                            <h2 style='color: #ffffff; font-size: 20px; margin-top: 0; font-weight: 700;'>Password Reset Code</h2>
                             <p style='color: #a5b1c2; font-size: 14px; line-height: 1.6;'>Hello,</p>
-                            <p style='color: #a5b1c2; font-size: 14px; line-height: 1.6;'>You requested a password reset for your <strong>Echo of Baduga</strong> account. Click the button below to securely set your new password. This link is only valid for 1 hour.</p>
-                            <div style='text-align: center; margin: 32px 0;'>
-                                <a href='$resetLink' target='_blank' style='background: linear-gradient(135deg, #10b981, #059669); color: #ffffff; padding: 14px 32px; text-decoration: none; border-radius: 30px; display: inline-block; font-weight: 700; font-size: 14px; box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4);'>Reset Password</a>
+                            <p style='color: #a5b1c2; font-size: 14px; line-height: 1.6;'>You requested to reset your password for your <strong>Echo of Baduga</strong> account. Enter the 6-digit verification code below into the app:</p>
+                            <div style='text-align: center; margin: 30px 0;'>
+                                <div style='display: inline-block; background: #10b981; color: #000000; font-size: 32px; font-weight: 900; letter-spacing: 8px; padding: 14px 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(16, 185, 129, 0.4); font-family: monospace;'>
+                                    $otp_code
+                                </div>
                             </div>
-                            <p style='color: #7f8c8d; font-size: 12px; line-height: 1.6;'>If the button above does not work, please copy and paste the following link into your browser address bar:</p>
-                            <p style='color: #10b981; font-size: 12px; word-break: break-all; margin-bottom: 24px; background-color: rgba(16, 185, 129, 0.05); padding: 12px; border-radius: 8px; border: 1px dashed rgba(16, 185, 129, 0.3);'>$resetLink</p>
-                            <div style='height: 1px; background-color: #2f3640; margin-bottom: 20px;'></div>
+                            <p style='color: #a5b1c2; font-size: 13px; line-height: 1.6; text-align: center;'>This 6-digit code will expire in 1 hour. Do not share this code with anyone.</p>
+                            <div style='height: 1px; background-color: #2f3640; margin: 24px 0 20px;'></div>
                             <p style='color: #718093; font-size: 11px; line-height: 1.6; text-align: center; margin: 0;'>This email is auto-generated. Please do not reply directly. If you did not make this request, you can safely ignore this message.</p>
                         </div>
                         <div style='text-align: center; margin-top: 20px; color: #718093; font-size: 12px;'>
@@ -491,18 +495,16 @@ switch ($action) {
                 $sent = send_email($targetEmail, $subject, $message);
             }
             
-            $debug_msg = "Password reset request. User: " . $u['email'] . " | Mobile: " . ($u['mobile'] ?? 'N/A') . " | Token: " . $token . " | Link: " . $resetLink . " | Real Sent: " . ($sent ? "YES" : "NO") . "\n";
+            $debug_msg = "Password reset request. User: " . $u['email'] . " | Mobile: " . ($u['mobile'] ?? 'N/A') . " | OTP: " . $otp_code . " | Sent: " . ($sent ? "YES" : "NO") . "\n";
             file_put_contents(__DIR__ . '/../otp_debug.txt', $debug_msg, FILE_APPEND);
             
-            // Always return success: true to allow UI transitions
             $delivery_method = ($is_mobile && !empty(TWILIO_SID) && !empty(TWILIO_TOKEN) && !empty(TWILIO_NUMBER)) ? 'sms' : 'email';
             echo json_encode([
                 "success" => true,
-                "message" => "Reset link generated successfully!",
-                "delivery_target" => $identity,
+                "message" => "A 6-digit verification code has been dispatched to your email address.",
+                "delivery_target" => mask_email($u['email']),
                 "delivery_method" => $delivery_method,
                 "masked_email" => mask_email($u['email']),
-                "dev_link" => $resetLink,
                 "email_sent" => $sent
             ]);
         } else {

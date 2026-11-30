@@ -39,6 +39,7 @@ jobs:
           cp player.html www/index.html
           cp app.js www/
           cp songs_array.js www/
+          cp supabase-js.js www/ || true
           cp -r assets www/ || true
           cp manifest.json www/ || true
           cp sw.js www/ || true
@@ -83,6 +84,7 @@ jobs:
           cp player.html www/index.html
           cp app.js www/
           cp songs_array.js www/
+          cp supabase-js.js www/ || true
           cp -r assets www/ || true
           cp manifest.json www/ || true
           cp sw.js www/ || true
@@ -139,9 +141,11 @@ jobs:
           cp player.html www/
           cp app.js www/
           cp songs_array.js www/
+          cp supabase-js.js www/ || true
           cp -r assets www/ || true
           cp manifest.json www/ || true
           cp sw.js www/ || true
+          cp -r song www/ || true
           cp android-apks/app-debug.apk www/app-release.apk
 
       - name: Deploy to GitHub Pages

@@ -8,3 +8,6 @@ capacitor.config.json.bak
 songs/
 songs_old/
 www/
+recover_songs.*
+scratch/
+data/smtp_config.json

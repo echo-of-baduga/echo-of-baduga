@@ -1,0 +1,30 @@
+﻿[
+  {
+    "id": 1001,
+    "name": "Navaneeth (Founder)",
+    "email": "echoofbadugaa@gmail.com",
+    "mobile": "+919876543210",
+    "password": "Navanee@123",
+    "role": "admin"
+  },
+  {
+    "id": 1002,
+    "name": "Navaneeth",
+    "email": "navaneethm719@gmail.com",
+    "mobile": "+919876543210",
+    "password": "Navanee@16",
+    "role": "admin",
+    "otp": "879193",
+    "otp_expiry": "2026-11-29T16:03:58.2197569Z"
+  },
+  {
+    "id": 63929497786751,
+    "name": "navanee",
+    "email": "navaneeth.2511069@srec.in",
+    "mobile": "",
+    "password": "Navanee@1608",
+    "role": "listener",
+    "otp": "866985",
+    "otp_expiry": "2026-11-29T15:20:15.3146960Z"
+  }
+]

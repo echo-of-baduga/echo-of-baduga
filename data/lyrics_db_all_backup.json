@@ -1,0 +1,872 @@
+﻿{
+    "115":  {
+                "title":  "Karisi Emmayu",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Traditional Baduga Instrumental Intro)"
+                              },
+                              {
+                                  "time":  14,
+                                  "text":  "Karisi emmayu namma hatti kaadoora"
+                              },
+                              {
+                                  "time":  22,
+                                  "text":  "Ninna kande nanna nenjula aasa baara"
+                              },
+                              {
+                                  "time":  30,
+                                  "text":  "Mela betta suthilu kulidhidhdha nanga"
+                              },
+                              {
+                                  "time":  38,
+                                  "text":  "Badugu naadu kettu nalladha paaduvaanga"
+                              },
+                              {
+                                  "time":  46,
+                                  "text":  "Karisi emmayu enna kannumani neene"
+                              },
+                              {
+                                  "time":  55,
+                                  "text":  "Ninna nenapula kaala kaledha naane"
+                              },
+                              {
+                                  "time":  66,
+                                  "text":  "🎵 (Rhythmic Thambatta Beats)"
+                              },
+                              {
+                                  "time":  80,
+                                  "text":  "Nilgiri thooralu namma manasula veesa"
+                              },
+                              {
+                                  "time":  89,
+                                  "text":  "Hatti ooru koodi paaduva eesa"
+                              },
+                              {
+                                  "time":  98,
+                                  "text":  "Kannoda kannu korthu nillu neenu"
+                              },
+                              {
+                                  "time":  107,
+                                  "text":  "Usirula serndha uyire thaane"
+                              },
+                              {
+                                  "time":  118,
+                                  "text":  "Karisi emmayu namma hatti kaadoora"
+                              },
+                              {
+                                  "time":  128,
+                                  "text":  "Ninna kande nanna nenjula aasa baara"
+                              },
+                              {
+                                  "time":  140,
+                                  "text":  "🎵 (Acoustic Guitar Interlude)"
+                              },
+                              {
+                                  "time":  156,
+                                  "text":  "Kallakorai kettu koodina dhoora"
+                              },
+                              {
+                                  "time":  166,
+                                  "text":  "Kandu kondhe namma sondhadha oora"
+                              },
+                              {
+                                  "time":  176,
+                                  "text":  "Kaaladi suthilu muthina kolusu"
+                              },
+                              {
+                                  "time":  186,
+                                  "text":  "Ninna kooda vaazha nanna manasu"
+                              },
+                              {
+                                  "time":  196,
+                                  "text":  "Karisi emmayu enna kannumani neene"
+                              },
+                              {
+                                  "time":  206,
+                                  "text":  "Ninna nenapula kaala kaledha naane"
+                              },
+                              {
+                                  "time":  218,
+                                  "text":  "🎵 (Flute Melodic Outro)"
+                              }
+                          ]
+            },
+    "287":  {
+                "title":  "Karisi Emmayu",
+                "artist":  "Baduga Artist",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Traditional Baduga Instrumental Intro)"
+                              },
+                              {
+                                  "time":  14,
+                                  "text":  "Karisi emmayu namma hatti kaadoora"
+                              },
+                              {
+                                  "time":  22,
+                                  "text":  "Ninna kande nanna nenjula aasa baara"
+                              },
+                              {
+                                  "time":  30,
+                                  "text":  "Mela betta suthilu kulidhidhdha nanga"
+                              },
+                              {
+                                  "time":  38,
+                                  "text":  "Badugu naadu kettu nalladha paaduvaanga"
+                              },
+                              {
+                                  "time":  46,
+                                  "text":  "Karisi emmayu enna kannumani neene"
+                              },
+                              {
+                                  "time":  55,
+                                  "text":  "Ninna nenapula kaala kaledha naane"
+                              },
+                              {
+                                  "time":  66,
+                                  "text":  "🎵 (Rhythmic Thambatta Beats)"
+                              },
+                              {
+                                  "time":  80,
+                                  "text":  "Nilgiri thooralu namma manasula veesa"
+                              },
+                              {
+                                  "time":  89,
+                                  "text":  "Hatti ooru koodi paaduva eesa"
+                              },
+                              {
+                                  "time":  98,
+                                  "text":  "Kannoda kannu korthu nillu neenu"
+                              },
+                              {
+                                  "time":  107,
+                                  "text":  "Usirula serndha uyire thaane"
+                              },
+                              {
+                                  "time":  118,
+                                  "text":  "Karisi emmayu namma hatti kaadoora"
+                              },
+                              {
+                                  "time":  128,
+                                  "text":  "Ninna kande nanna nenjula aasa baara"
+                              },
+                              {
+                                  "time":  140,
+                                  "text":  "🎵 (Acoustic Guitar Interlude)"
+                              },
+                              {
+                                  "time":  156,
+                                  "text":  "Kallakorai kettu koodina dhoora"
+                              },
+                              {
+                                  "time":  166,
+                                  "text":  "Kandu kondhe namma sondhadha oora"
+                              },
+                              {
+                                  "time":  176,
+                                  "text":  "Kaaladi suthilu muthina kolusu"
+                              },
+                              {
+                                  "time":  186,
+                                  "text":  "Ninna kooda vaazha nanna manasu"
+                              },
+                              {
+                                  "time":  196,
+                                  "text":  "Karisi emmayu enna kannumani neene"
+                              },
+                              {
+                                  "time":  206,
+                                  "text":  "Ninna nenapula kaala kaledha naane"
+                              },
+                              {
+                                  "time":  218,
+                                  "text":  "🎵 (Flute Melodic Outro)"
+                              }
+                          ]
+            },
+    "618":  {
+                "artist":  "Baduga Artist",
+                "title":  "Nadukkattuna Saele",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Instrumental Intro)"
+                              },
+                              {
+                                  "time":  35,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  40,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  45,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  50,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  55,
+                                  "text":  "Ni thirugi bandhaenna nooduva jaamano"
+                              },
+                              {
+                                  "time":  60,
+                                  "text":  "Enna odaluno ee usuru attara vo"
+                              },
+                              {
+                                  "time":  65,
+                                  "text":  "Ennavae ninaga na thandidhae"
+                              },
+                              {
+                                  "time":  70,
+                                  "text":  "Ee olagavae ni endhu nambidhae"
+                              },
+                              {
+                                  "time":  74,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  79,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  84,
+                                  "text":  "🎵 (Flute \u0026 Instrumental Beats)"
+                              },
+                              {
+                                  "time":  118,
+                                  "text":  "Ethae thirigilaeyu alli ninna uruva tha"
+                              },
+                              {
+                                  "time":  123,
+                                  "text":  "Booka tharadhalaeyu alli ninna gaena tha"
+                              },
+                              {
+                                  "time":  127,
+                                  "text":  "Kanna muchilaeyu alli ninna kanasu tha"
+                              },
+                              {
+                                  "time":  132,
+                                  "text":  "Gaayi beesilaeyu sadha ninna esaru tha"
+                              },
+                              {
+                                  "time":  137,
+                                  "text":  "Sogavaadha oosanae sondhaandhu bappanae"
+                              },
+                              {
+                                  "time":  141,
+                                  "text":  "Enagoogae naegadhanae osa maatha nudidhanae"
+                              },
+                              {
+                                  "time":  144,
+                                  "text":  "Idhaena inba vaedhanae"
+                              },
+                              {
+                                  "time":  147,
+                                  "text":  "Ohohohoh ahahahah"
+                              },
+                              {
+                                  "time":  153,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  158,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  163,
+                                  "text":  "🎵 (Melodic Flute Interlude)"
+                              },
+                              {
+                                  "time":  184,
+                                  "text":  "Ninna padava noodi rasithu sila jinava maradhanae"
+                              },
+                              {
+                                  "time":  189,
+                                  "text":  "Ninna baraeya oodhi rasithu pala jinava maradhanae"
+                              },
+                              {
+                                  "time":  195,
+                                  "text":  "Eega varusha maakae aagi ee nimisha"
+                              },
+                              {
+                                  "time":  200,
+                                  "text":  "Oodhaega nanga manasu maakae gadhumbi ee maniyu oora va"
+                              },
+                              {
+                                  "time":  205,
+                                  "text":  "Aadiyu mudidhalae oodoodi bannanae"
+                              },
+                              {
+                                  "time":  209,
+                                  "text":  "Alliya raniya elli eelindhu arisinae"
+                              },
+                              {
+                                  "time":  214,
+                                  "text":  "Innaena baekku aagu nae ohohohoh"
+                              },
+                              {
+                                  "time":  221,
+                                  "text":  "🎵 (Rhythmic Climax Beats)"
+                              },
+                              {
+                                  "time":  231,
+                                  "text":  "Pattuna saelaeya pasundhu maadi"
+                              },
+                              {
+                                  "time":  236,
+                                  "text":  "Uttundu naegaedhu nadadhu bappae nii"
+                              },
+                              {
+                                  "time":  241,
+                                  "text":  "Nanga mangala hoona maalaeya maathuvo"
+                              },
+                              {
+                                  "time":  246,
+                                  "text":  "Sinna hungara maathi singara maaduvo"
+                              },
+                              {
+                                  "time":  250,
+                                  "text":  "Ni naegadhalae goosuva mutha na ethilae"
+                              },
+                              {
+                                  "time":  254,
+                                  "text":  "Thumbulae naeja thana"
+                              },
+                              {
+                                  "time":  260,
+                                  "text":  "Pattuna saelaeya pasundhu maadi"
+                              },
+                              {
+                                  "time":  265,
+                                  "text":  "Uttundu naegaedhu nadadhu bappae nii"
+                              },
+                              {
+                                  "time":  270,
+                                  "text":  "🎵 (Instrumental Outro)"
+                              }
+                          ]
+            },
+    "100":  {
+                "title":  "Amma Hethey",
+                "artist":  "Amma",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Sacred Invocation \u0026 Bells)"
+                              },
+                              {
+                                  "time":  15,
+                                  "text":  "Hethey..! Hethey..! Hethey..!"
+                              },
+                              {
+                                  "time":  22,
+                                  "text":  "Hethey Hethey Saare Pa!"
+                              },
+                              {
+                                  "time":  29,
+                                  "text":  "Sathiya Kaathi Saare Pa!"
+                              },
+                              {
+                                  "time":  37,
+                                  "text":  "Kundai Hethey Saare Pa!"
+                              },
+                              {
+                                  "time":  45,
+                                  "text":  "Kulava Kaappe Oodi Pa!"
+                              },
+                              {
+                                  "time":  54,
+                                  "text":  "Mela Kundaiyo Murukki"
+                              },
+                              {
+                                  "time":  62,
+                                  "text":  "Kiya Kundaiyo Pathukki"
+                              },
+                              {
+                                  "time":  71,
+                                  "text":  "Selemora Naaluthoge Kulidhipa Hethey Pa...!"
+                              },
+                              {
+                                  "time":  82,
+                                  "text":  "Ethu Puthu Banthithe Hethe....!"
+                              },
+                              {
+                                  "time":  90,
+                                  "text":  "Ninna Kaambathu Enthu....!"
+                              },
+                              {
+                                  "time":  99,
+                                  "text":  "Kannaneera Aakhithe Hethe Ninnapaadhaka Serule...!"
+                              }
+                          ]
+            },
+    "101":  {
+                "title":  "Hethey Karune",
+                "artist":  "Amma",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Devotional Overture)"
+                              },
+                              {
+                                  "time":  10,
+                                  "text":  "Hethey ninna karune illadhe naanga aaru"
+                              },
+                              {
+                                  "time":  20,
+                                  "text":  "Hatti hattiya kaakkum deiva thaaye ninnu baaru"
+                              },
+                              {
+                                  "time":  31,
+                                  "text":  "Nilgiri kaadellam ninnadhe pugazhu"
+                              },
+                              {
+                                  "time":  42,
+                                  "text":  "Badugu kodi thazhaikka tharuvaye vazhiyu"
+                              },
+                              {
+                                  "time":  53,
+                                  "text":  "Hethey ninna karune namma usiru"
+                              },
+                              {
+                                  "time":  64,
+                                  "text":  "Ninna nambi vazhuvom nalladhe peruu"
+                              }
+                          ]
+            },
+    "103":  {
+                "title":  "Anna",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Acoustic Guitar \u0026 Melody)"
+                              },
+                              {
+                                  "time":  12,
+                                  "text":  "Anna nanna kooda ninna nalladhe manasu"
+                              },
+                              {
+                                  "time":  22,
+                                  "text":  "Namma hatti serndhu kaanuvom pudhiya kanasu"
+                              },
+                              {
+                                  "time":  33,
+                                  "text":  "Kai korthu nadakkira koodu namma sondha"
+                              },
+                              {
+                                  "time":  44,
+                                  "text":  "Badugu mannil vaazhuvom nenjodu anba"
+                              }
+                          ]
+            },
+    "104":  {
+                "title":  "Kanasey Mitchaluna Gava",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Melodic Baduga Flute Intro)"
+                              },
+                              {
+                                  "time":  14,
+                                  "text":  "Kanasey mitchaluna gava ninnodae"
+                              },
+                              {
+                                  "time":  24,
+                                  "text":  "Namma hatti manasula koodina baave"
+                              },
+                              {
+                                  "time":  35,
+                                  "text":  "Nilgiri malar pola sirippa thaare"
+                              },
+                              {
+                                  "time":  46,
+                                  "text":  "Badugu thottilu aati paaduvom baare"
+                              },
+                              {
+                                  "time":  58,
+                                  "text":  "🎵 (Thambatta Interlude)"
+                              },
+                              {
+                                  "time":  72,
+                                  "text":  "Ninna nenaichu paadudhu nanna manasu"
+                              },
+                              {
+                                  "time":  84,
+                                  "text":  "Koodi vaazhndhu kaanuvom pudhiya kanasu"
+                              },
+                              {
+                                  "time":  96,
+                                  "text":  "Kanasey mitchaluna gava ninnodae"
+                              },
+                              {
+                                  "time":  108,
+                                  "text":  "Kaala muzhudhum ninna kooda nane"
+                              }
+                          ]
+            },
+    "106":  {
+                "title":  "Aaseya Aruve",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Gentle Acoustic String Overture)"
+                              },
+                              {
+                                  "time":  12,
+                                  "text":  "Aaseya aruve namma manasina koodu"
+                              },
+                              {
+                                  "time":  22,
+                                  "text":  "Nilgiri kaattodu serndhu paadu"
+                              },
+                              {
+                                  "time":  34,
+                                  "text":  "Hatti hattiya serndha nalladha sondha"
+                              },
+                              {
+                                  "time":  45,
+                                  "text":  "Namma Badugu naadu eppodhum anba"
+                              },
+                              {
+                                  "time":  56,
+                                  "text":  "🎵 (Melodic Beats)"
+                              },
+                              {
+                                  "time":  70,
+                                  "text":  "Nenapula ninnadhe paatha kanave"
+                              },
+                              {
+                                  "time":  82,
+                                  "text":  "Aaseya aruve namma uyire"
+                              }
+                          ]
+            },
+    "108":  {
+                "title":  "Dhara Ava Dhara",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Traditional Instrumental Intro)"
+                              },
+                              {
+                                  "time":  14,
+                                  "text":  "Dhara ava dhara namma baalina deepa"
+                              },
+                              {
+                                  "time":  25,
+                                  "text":  "Nilgiri mannil namma hattiya roopa"
+                              },
+                              {
+                                  "time":  37,
+                                  "text":  "Sondhamena koodi namma kulava kaappa"
+                              },
+                              {
+                                  "time":  48,
+                                  "text":  "Badugu desham thazhaikka hetheya kanda"
+                              },
+                              {
+                                  "time":  60,
+                                  "text":  "🎵 (Thambatta \u0026 Rhythmic Drums)"
+                              },
+                              {
+                                  "time":  75,
+                                  "text":  "Dhara ava dhara namma baalina deepa"
+                              },
+                              {
+                                  "time":  88,
+                                  "text":  "Aaduvom paaduvom ullasa kooda"
+                              }
+                          ]
+            },
+    "109":  {
+                "title":  "Dhoorono Thooralu",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Rain \u0026 Acoustic Guitar Intro)"
+                              },
+                              {
+                                  "time":  15,
+                                  "text":  "Dhoorono thooralu namma manasula thoora"
+                              },
+                              {
+                                  "time":  26,
+                                  "text":  "Kallakorai kettu koodina dhoora"
+                              },
+                              {
+                                  "time":  38,
+                                  "text":  "Nilgiri mabbula theriyudhu hethey"
+                              },
+                              {
+                                  "time":  50,
+                                  "text":  "Badugu makkala kaakkira thaaye"
+                              },
+                              {
+                                  "time":  62,
+                                  "text":  "🎵 (Flute Interlude)"
+                              },
+                              {
+                                  "time":  76,
+                                  "text":  "Dhoorono thooralu thoora thoora"
+                              },
+                              {
+                                  "time":  88,
+                                  "text":  "Namma manasula sandhosha baara"
+                              }
+                          ]
+            },
+    "114":  {
+                "title":  "Kannumani",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Soft Flute \u0026 Acoustic Guitar Intro)"
+                              },
+                              {
+                                  "time":  12,
+                                  "text":  "Kannumani nanna kannumani"
+                              },
+                              {
+                                  "time":  20,
+                                  "text":  "Ninna nenaichu urugudhu manam eni"
+                              },
+                              {
+                                  "time":  30,
+                                  "text":  "Hatti kaatula veesura thenral pola"
+                              },
+                              {
+                                  "time":  40,
+                                  "text":  "Ninna kooda irundhaa ellaam subam thaane"
+                              },
+                              {
+                                  "time":  52,
+                                  "text":  "🎵 (Melodic Beats)"
+                              },
+                              {
+                                  "time":  64,
+                                  "text":  "Kannumani nanna kannumani"
+                              },
+                              {
+                                  "time":  76,
+                                  "text":  "Ninna paathu paaduva nanna manasu thaane"
+                              }
+                          ]
+            },
+    "119":  {
+                "title":  "Malligoona Gamalu",
+                "artist":  "Gowtham",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Instrumental Overture)"
+                              },
+                              {
+                                  "time":  14,
+                                  "text":  "Malligoona gamalu namma hatti kaatula"
+                              },
+                              {
+                                  "time":  25,
+                                  "text":  "Sondhangal serndha nalla aatam aatula"
+                              },
+                              {
+                                  "time":  38,
+                                  "text":  "Nilgiri mela theriyudhu kovilu"
+                              },
+                              {
+                                  "time":  50,
+                                  "text":  "Badugu paatu ketka manasula thevalu"
+                              },
+                              {
+                                  "time":  64,
+                                  "text":  "🎵 (Thambatta Interlude)"
+                              },
+                              {
+                                  "time":  78,
+                                  "text":  "Malligoona gamalu veesura nalladhu"
+                              },
+                              {
+                                  "time":  90,
+                                  "text":  "Namma ooru koodi paadudhu solludhu"
+                              }
+                          ]
+            },
+    "376":  {
+                "artist":  "Baduga Artist",
+                "title":  "Nadukkattuna Saele",
+                "lines":  [
+                              {
+                                  "time":  0,
+                                  "text":  "🎵 (Instrumental Intro)"
+                              },
+                              {
+                                  "time":  35,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  40,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  45,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  50,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  55,
+                                  "text":  "Ni thirugi bandhaenna nooduva jaamano"
+                              },
+                              {
+                                  "time":  60,
+                                  "text":  "Enna odaluno ee usuru attara vo"
+                              },
+                              {
+                                  "time":  65,
+                                  "text":  "Ennavae ninaga na thandidhae"
+                              },
+                              {
+                                  "time":  70,
+                                  "text":  "Ee olagavae ni endhu nambidhae"
+                              },
+                              {
+                                  "time":  74,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  79,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  84,
+                                  "text":  "🎵 (Flute \u0026 Instrumental Beats)"
+                              },
+                              {
+                                  "time":  118,
+                                  "text":  "Ethae thirigilaeyu alli ninna uruva tha"
+                              },
+                              {
+                                  "time":  123,
+                                  "text":  "Booka tharadhalaeyu alli ninna gaena tha"
+                              },
+                              {
+                                  "time":  127,
+                                  "text":  "Kanna muchilaeyu alli ninna kanasu tha"
+                              },
+                              {
+                                  "time":  132,
+                                  "text":  "Gaayi beesilaeyu sadha ninna esaru tha"
+                              },
+                              {
+                                  "time":  137,
+                                  "text":  "Sogavaadha oosanae sondhaandhu bappanae"
+                              },
+                              {
+                                  "time":  141,
+                                  "text":  "Enagoogae naegadhanae osa maatha nudidhanae"
+                              },
+                              {
+                                  "time":  144,
+                                  "text":  "Idhaena inba vaedhanae"
+                              },
+                              {
+                                  "time":  147,
+                                  "text":  "Ohohohoh ahahahah"
+                              },
+                              {
+                                  "time":  153,
+                                  "text":  "Nadu kattuna saelae buttundae oora"
+                              },
+                              {
+                                  "time":  158,
+                                  "text":  "Kai valayalaella kaadhundae buddhara"
+                              },
+                              {
+                                  "time":  163,
+                                  "text":  "🎵 (Melodic Flute Interlude)"
+                              },
+                              {
+                                  "time":  184,
+                                  "text":  "Ninna padava noodi rasithu sila jinava maradhanae"
+                              },
+                              {
+                                  "time":  189,
+                                  "text":  "Ninna baraeya oodhi rasithu pala jinava maradhanae"
+                              },
+                              {
+                                  "time":  195,
+                                  "text":  "Eega varusha maakae aagi ee nimisha"
+                              },
+                              {
+                                  "time":  200,
+                                  "text":  "Oodhaega nanga manasu maakae gadhumbi ee maniyu oora va"
+                              },
+                              {
+                                  "time":  205,
+                                  "text":  "Aadiyu mudidhalae oodoodi bannanae"
+                              },
+                              {
+                                  "time":  209,
+                                  "text":  "Alliya raniya elli eelindhu arisinae"
+                              },
+                              {
+                                  "time":  214,
+                                  "text":  "Innaena baekku aagu nae ohohohoh"
+                              },
+                              {
+                                  "time":  221,
+                                  "text":  "🎵 (Rhythmic Climax Beats)"
+                              },
+                              {
+                                  "time":  231,
+                                  "text":  "Pattuna saelaeya pasundhu maadi"
+                              },
+                              {
+                                  "time":  236,
+                                  "text":  "Uttundu naegaedhu nadadhu bappae nii"
+                              },
+                              {
+                                  "time":  241,
+                                  "text":  "Nanga mangala hoona maalaeya maathuvo"
+                              },
+                              {
+                                  "time":  246,
+                                  "text":  "Sinna hungara maathi singara maaduvo"
+                              },
+                              {
+                                  "time":  250,
+                                  "text":  "Ni naegadhalae goosuva mutha na ethilae"
+                              },
+                              {
+                                  "time":  254,
+                                  "text":  "Thumbulae naeja thana"
+                              },
+                              {
+                                  "time":  260,
+                                  "text":  "Pattuna saelaeya pasundhu maadi"
+                              },
+                              {
+                                  "time":  265,
+                                  "text":  "Uttundu naegaedhu nadadhu bappae nii"
+                              },
+                              {
+                                  "time":  270,
+                                  "text":  "🎵 (Instrumental Outro)"
+                              }
+                          ]
+            }
+}
