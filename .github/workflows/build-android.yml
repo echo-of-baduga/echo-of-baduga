@@ -141,6 +141,7 @@ jobs:
           cp landing.css www/ || true
           cp robots.txt www/ || true
           cp sitemap.xml www/ || true
+          cp google*.html www/ || true
           cp player.html www/
           cp app.js www/
           cp songs_array.js www/
