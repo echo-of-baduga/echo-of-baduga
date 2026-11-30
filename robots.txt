@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://echo-of-baduga.github.io/echo-of-baduga/sitemap.xml

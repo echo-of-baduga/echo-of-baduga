@@ -1455,3 +1455,82 @@ body[data-theme="dark"] .toggle-icon-light { display: none; }
 body[data-theme="dark"] .toggle-icon-dark { display: block; }
 body[data-theme="light"] .toggle-icon-light { display: block; }
 body[data-theme="light"] .toggle-icon-dark { display: none; }
+
+/* ── EDITORIAL HERO & CTA BUTTONS (OFFICIAL LANDING STYLE) ── */
+.editorial-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2.5px;
+    color: #f43f5e;
+    text-transform: uppercase;
+    margin-bottom: 1.25rem;
+}
+.eyebrow-line {
+    display: inline-block;
+    width: 34px;
+    height: 1.5px;
+    background: rgba(244, 63, 94, 0.55);
+}
+.hero-serif {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif !important;
+    font-weight: 800 !important;
+    font-size: clamp(2rem, 3.6vw, 3.15rem) !important;
+    line-height: 1.18 !important;
+    letter-spacing: -0.015em !important;
+}
+.btn-web-platform {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 26px;
+    border-radius: 8px;
+    background: #2b8be6;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 14.5px;
+    text-decoration: none;
+    border: none;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(43, 139, 230, 0.32);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.btn-web-platform:hover {
+    background: #1d7ad6;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(43, 139, 230, 0.44);
+}
+.btn-android-app {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 14px 26px;
+    border-radius: 8px;
+    background: #c81e45;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 14.5px;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+    box-shadow: 0 8px 24px rgba(200, 30, 69, 0.34);
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.btn-android-app:hover {
+    background: #b0173a;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px rgba(200, 30, 69, 0.46);
+}
+@media (max-width: 640px) {
+    .hero-actions {
+        flex-direction: column;
+        width: 100%;
+    }
+    .btn-web-platform, .btn-android-app {
+        width: 100%;
+    }
+}

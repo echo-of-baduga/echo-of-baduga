@@ -420,6 +420,16 @@ window.addEventListener('appinstalled', () => {
     showToast('Echo of Baduga installed');
 });
 
+// Auto-trigger install guide if opened via ?install=1 from official website
+window.addEventListener('load', () => {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('install') === '1') {
+            setTimeout(() => installWebApp(), 900);
+        }
+    } catch (e) {}
+});
+
 async function installWebApp() {
     if (window._deferredInstallPrompt) {
         try {
@@ -1590,8 +1600,8 @@ function setNav(el, fn) {
     closeSidebar();
 
     try {
-        if (fn && fn !== showHome) {
-            pushNavState({ view: 'subview' });
+        if (fn && fn !== showHome && (!window.history.state || window.history.state.page !== 'subview')) {
+            pushNavState({ page: 'subview' });
         }
     } catch (e) {}
 }
@@ -5092,6 +5102,13 @@ function pushNavState(state) {
 }
 
 function handleBackNavigation() {
+    // 00. Close PWA Install Guide sheet if open
+    const installSheet = document.getElementById('installGuideSheet');
+    if (installSheet) {
+        installSheet.remove();
+        return true;
+    }
+
     // 0. Close Mobile 3-dot More Sheet if open
     const sheet = document.getElementById('mpMoreSheet');
     if (sheet && sheet.classList.contains('open')) {
@@ -5099,24 +5116,10 @@ function handleBackNavigation() {
         return true;
     }
 
-    // 0.5. Close Baduga Lyrics drawer if open
-    const lyrOv = document.getElementById('lyricsOv');
-    if (lyrOv && lyrOv.classList.contains('open')) {
-        closeLyricsModal();
-        return true;
-    }
-
     // 1. Close About Us modal if open
     const aboutUsOv = document.getElementById('aboutUsOv');
     if (aboutUsOv && aboutUsOv.classList.contains('open')) {
         aboutUsOv.classList.remove('open');
-        return true;
-    }
-
-    // 2. Close Player Styles if open
-    const styleOv = document.getElementById('playerStyleOv');
-    if (styleOv && styleOv.classList.contains('open')) {
-        closePlayerStyleModal();
         return true;
     }
 
@@ -5256,6 +5259,9 @@ const viewObserver = new MutationObserver(() => {
         // If mainFeed contains the grid of genres (.gg), we are on Home. Hide back button!
         const isHome = mainFeed.querySelector('.gg') !== null;
         backBtn.style.display = isHome ? 'none' : 'flex';
+        if (!isHome && (!window.history.state || window.history.state.page !== 'subview')) {
+            pushNavState({ page: 'subview' });
+        }
     }
 });
 

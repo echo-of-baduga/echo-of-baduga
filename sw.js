@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'echo-baduga-v43';
+﻿const CACHE_NAME = 'echo-baduga-v44';
 const ASSETS = [
   'index.html',
   'player.html',
