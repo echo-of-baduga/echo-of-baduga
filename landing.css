@@ -1239,8 +1239,9 @@ textarea.form-input {
 .toast {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    background: rgba(13, 17, 35, 0.9);
-    border: 1px solid var(--border-light);
+    background: rgba(13, 17, 35, 0.96);
+    color: #f8fafc !important;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     padding: 1rem 1.5rem;
     border-radius: 14px;
     display: flex;
@@ -1270,8 +1271,8 @@ textarea.form-input {
 
 .toast-message {
     font-size: 0.9rem;
-    font-weight: 500;
-    color: var(--text-primary);
+    font-weight: 600;
+    color: #f8fafc !important;
 }
 
 /* ── 13. ANIMATIONS ── */

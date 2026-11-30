@@ -81,7 +81,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="landing.css?v=2.5">
+    <link rel="stylesheet" href="landing.css?v=2.6">
 </head>
 <body>
 
@@ -414,7 +414,7 @@
                 
                 <div class="form-group">
                     <label for="formName" class="form-label">Full Name</label>
-                    <input type="text" id="formName" class="form-input" placeholder="e.g. Navaneeth" required>
+                    <input type="text" id="formName" class="form-input" placeholder="e.g. Your Name" required>
                 </div>
                 
                 <div class="form-group">
@@ -615,7 +615,15 @@
         });
 
         async function downloadApkPrompt() {
-            // 1. If native browser PWA install prompt is ready, trigger it immediately
+            // 1. Check if compiled Android APK is hosted alongside the website
+            try {
+                const res = await fetch('app-release.apk', { method: 'HEAD' });
+                if (res.ok && res.status === 200) {
+                    triggerApkDownload();
+                    return;
+                }
+            } catch (e) {}
+            // 2. Otherwise trigger native browser PWA install prompt if available
             if (window._landingInstallPrompt) {
                 try {
                     window._landingInstallPrompt.prompt();
@@ -627,15 +635,7 @@
                     }
                 } catch (e) {}
             }
-            // 2. Otherwise check if an APK file is hosted alongside the site
-            try {
-                const res = await fetch('app-release.apk', { method: 'HEAD' });
-                if (res.ok && res.status === 200) {
-                    triggerApkDownload();
-                    return;
-                }
-            } catch (e) {}
-            // 3. Open clean App Install modal with 1-tap Web App Install link
+            // 3. Fallback to clean 1-tap Web App Install modal
             openLegalModal('apk');
         }
 
@@ -676,7 +676,7 @@
         }
 
         // AJAX Form Submission
-        function handleFormSubmit(e) {
+        async function handleFormSubmit(e) {
             e.preventDefault();
             
             const submitBtn = document.getElementById('submitBtn');
@@ -698,30 +698,57 @@
                 message: message
             };
 
-            fetch('/api/feedback', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(payload)
-            })
-            .then(res => res.json())
-            .then(data => {
-                submitBtn.disabled = false;
-                submitBtn.innerHTML = originalBtnHtml;
-                
-                if (data.success) {
-                    showToast("success", formType === 'contact' ? "Message sent! We'll reply at echoofbadugaa@gmail.com." : "Bug report submitted! Thank you.");
-                    document.getElementById('supportForm').reset();
-                } else {
-                    showToast("error", data.error || "Something went wrong. Please email echoofbadugaa@gmail.com.");
+            let sent = false;
+            // 1. Try local/tunnel API backend first
+            try {
+                const res = await fetch('/api/feedback', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.success) sent = true;
                 }
-            })
-            .catch(() => {
-                submitBtn.disabled = false;
-                submitBtn.innerHTML = originalBtnHtml;
-                showToast("error", "Could not reach server. Email us directly at echoofbadugaa@gmail.com.");
-            });
+            } catch (err) {}
+
+            // 2. Fallback for static hosting (GitHub Pages): FormSubmit -> echoofbadugaa@gmail.com
+            if (!sent) {
+                try {
+                    const fsRes = await fetch('https://formsubmit.co/ajax/echoofbadugaa@gmail.com', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            name: name,
+                            email: email,
+                            _subject: `[Echo of Baduga ${formType === 'report' ? 'Bug Report' : 'Support'}] from ${name}`,
+                            message: message
+                        })
+                    });
+                    if (fsRes.ok) {
+                        const fsData = await fsRes.json();
+                        if (fsData && (fsData.success === 'true' || fsData.success === true)) {
+                            sent = true;
+                        }
+                    }
+                } catch (err2) {}
+            }
+
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalBtnHtml;
+
+            if (sent) {
+                showToast("success", formType === 'contact' ? "Message sent directly to echoofbadugaa@gmail.com!" : "Bug report submitted! Thank you.");
+                document.getElementById('supportForm').reset();
+            } else {
+                const subj = encodeURIComponent(`[Echo of Baduga] ${formType === 'report' ? 'Bug Report' : 'Support'} - ${name}`);
+                const body = encodeURIComponent(`From: ${name} (${email})\n\n${message}`);
+                window.open(`mailto:echoofbadugaa@gmail.com?subject=${subj}&body=${body}`, '_blank');
+                showToast("success", "Opening email app to send to echoofbadugaa@gmail.com");
+            }
         }
 
         // Custom Toast Notifications
