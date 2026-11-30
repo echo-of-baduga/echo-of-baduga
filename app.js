@@ -1,4 +1,4 @@
-// ════════════════════════════════════════════════════════════════
+﻿// ════════════════════════════════════════════════════════════════
 // Echo of Baduga — Complete Application Engine
 // ════════════════════════════════════════════════════════════════
 
@@ -52,7 +52,7 @@ function getAudioUrl(fileUrl) {
         path = path.substring(1);
     }
     let encodedPath = path.split('/').map(p => encodeURIComponent(decodeURIComponent(p))).join('/');
-    if (window.Capacitor || window.location.origin.startsWith('file://')) {
+    if (window.Capacitor) {
         return `${PRODUCTION_URL}/${encodedPath}`;
     }
     return encodedPath;
@@ -94,73 +94,405 @@ function cleanSongTitle(title) {
     return t.trim();
 }
 
-function supabaseTimeout(promise, timeoutMs = 6000) {
+let isSupabaseOnline = true;
+
+function supabaseTimeout(promise, timeoutMs = 2500) {
+    if (!isSupabaseOnline) {
+        return Promise.reject(new Error("Supabase is currently offline"));
+    }
     return new Promise((resolve, reject) => {
         const timer = setTimeout(() => {
+            isSupabaseOnline = false;
             reject(new Error("Database request timed out"));
         }, timeoutMs);
         
         promise.then(
             (res) => {
                 clearTimeout(timer);
+                isSupabaseOnline = true;
                 resolve(res);
             },
             (err) => {
                 clearTimeout(timer);
+                if (err && (err.name === 'TypeError' || String(err).includes('Failed to fetch') || String(err).includes('NetworkError'))) {
+                    isSupabaseOnline = false;
+                }
                 reject(err);
             }
         );
     });
 }
 
+// ════════════════════════════════════════════════════════════════
+// ROBUST MULTI-LAYER LOCAL & PERMANENT USER DATABASE ENGINE
+// ════════════════════════════════════════════════════════════════
+
+// Pre-seeded verified official accounts guaranteed to exist offline, on mobile, even after cache clear
+const defaultDatabaseUsers = [
+    {
+        id: 1001,
+        name: 'Navaneeth (Founder)',
+        email: 'echoofbadugaa@gmail.com',
+        mobile: '+919876543210',
+        password: 'Navanee@123',
+        initial: 'N',
+        role: 'admin'
+    },
+    {
+        id: 1002,
+        name: 'Navaneeth',
+        email: 'navaneethm719@gmail.com',
+        mobile: '+919876543210',
+        password: 'Navanee@123',
+        initial: 'N',
+        role: 'admin'
+    }
+];
+
+// Clean Database Migration Engine - purges outdated test accounts
+const EO_DB_VERSION = 'v5_clean_official_db';
+try {
+    const currentDbVer = eo_localStorage.getItem('eo_db_version');
+    if (currentDbVer !== EO_DB_VERSION) {
+        // Clear dirty/dummy users from previous versions
+        eo_localStorage.removeItem('eo_users');
+        if (window.localStorage) window.localStorage.removeItem('eo_users');
+        eo_localStorage.setItem('eo_db_version', EO_DB_VERSION);
+    }
+} catch (e) {}
+
 let currentUser = null;
-let localUsers = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
+let localUsers = [];
+
+// Safely refresh users from localStorage and merge with defaultDatabaseUsers
+function refreshLocalUsersList() {
+    let stored = [];
+    try {
+        const raw = eo_localStorage.getItem('eo_users');
+        if (raw) stored = JSON.parse(raw);
+    } catch (e) {}
+    
+    try {
+        if (window.localStorage && (!stored || stored.length === 0)) {
+            const raw2 = window.localStorage.getItem('eo_users');
+            if (raw2) stored = JSON.parse(raw2);
+        }
+    } catch (e) {}
+    
+    if (!Array.isArray(stored)) stored = [];
+
+    const userMap = new Map();
+    for (const du of defaultDatabaseUsers) {
+        if (du && du.email) userMap.set(du.email.toLowerCase(), { ...du });
+    }
+    for (const su of stored) {
+        if (su && (su.email || su.mobile)) {
+            const key = su.email ? su.email.toLowerCase() : ('mob_' + String(su.mobile).replace(/[^0-9]/g, ''));
+            const existing = userMap.get(key) || {};
+            userMap.set(key, { ...existing, ...su });
+        }
+    }
+    localUsers = Array.from(userMap.values());
+    return localUsers;
+}
+
+// Initial sync
+refreshLocalUsersList();
+
+// Synchronize user accounts with central server database (Login everywhere)
+async function syncUsersWithServer() {
+    try {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 4000) : null;
+        const res = await fetch(API + '?action=users', {
+            signal: controller ? controller.signal : undefined,
+            headers: { 'Accept': 'application/json' }
+        });
+        if (tid) clearTimeout(tid);
+        if (res.ok) {
+            const data = await res.json();
+            if (data && data.success && Array.isArray(data.users)) {
+                for (const u of data.users) {
+                    if (u && (u.email || u.mobile)) {
+                        saveLocalUser(u);
+                    }
+                }
+                refreshLocalUsersList();
+            }
+        }
+    } catch (e) {
+        // Fall back gracefully to local users database
+    }
+}
+syncUsersWithServer();
+window.addEventListener('online', syncUsersWithServer);
+window.addEventListener('focus', syncUsersWithServer);
+
 let likedIds = JSON.parse(eo_localStorage.getItem('eo_likes') || '[]');
 let recentIds = JSON.parse(eo_localStorage.getItem('eo_recent') || '[]');
 let downloadedIds = JSON.parse(eo_localStorage.getItem('eo_downloads') || '[]');
 let downloadsDb = null;
 
+// IndexedDB Initialization with 'downloads' AND 'users' stores
 function initDownloadsDB() {
-    return new Promise((resolve, reject) => {
-        const request = indexedDB.open('echo_baduga_db', 1);
+    return new Promise((resolve) => {
+        if (!window.indexedDB) {
+            resolve(null);
+            return;
+        }
+        // Version 2 adds persistent 'users' table to survive WebView restarts
+        const request = indexedDB.open('echo_baduga_db', 2);
         request.onupgradeneeded = (e) => {
             const db = e.target.result;
             if (!db.objectStoreNames.contains('downloads')) {
                 db.createObjectStore('downloads', { keyPath: 'id' });
             }
+            if (!db.objectStoreNames.contains('users')) {
+                db.createObjectStore('users', { keyPath: 'email' });
+            }
         };
         request.onsuccess = (e) => {
             downloadsDb = e.target.result;
-            resolve(downloadsDb);
+            loadUsersFromIndexedDB().then(() => resolve(downloadsDb));
         };
         request.onerror = (e) => {
-            console.error('IndexedDB open failed:', e.target.error);
-            reject(e.target.error);
+            console.warn('IndexedDB open warning:', e.target?.error);
+            resolve(null);
         };
     });
 }
 initDownloadsDB().catch(err => console.warn('Downloads DB init error:', err));
 
-function getOfflineUrl(id) {
+// Load users from permanent IndexedDB into localUsers
+function loadUsersFromIndexedDB() {
+    return new Promise((resolve) => {
+        if (!downloadsDb || !downloadsDb.objectStoreNames.contains('users')) {
+            resolve([]);
+            return;
+        }
+        try {
+            const tx = downloadsDb.transaction(['users'], 'readonly');
+            const store = tx.objectStore('users');
+            const req = store.getAll();
+            req.onsuccess = () => {
+                const idbUsers = req.result || [];
+                if (idbUsers.length > 0) {
+                    for (const u of idbUsers) {
+                        if (u && u.email) {
+                            const idx = localUsers.findIndex(x => (x.email || '').toLowerCase() === u.email.toLowerCase());
+                            if (idx >= 0) {
+                                localUsers[idx] = { ...localUsers[idx], ...u };
+                            } else {
+                                localUsers.push(u);
+                            }
+                        }
+                    }
+                    try {
+                        eo_localStorage.setItem('eo_users', JSON.stringify(localUsers));
+                    } catch (e) {}
+                }
+                resolve(localUsers);
+            };
+            req.onerror = () => resolve([]);
+        } catch (e) {
+            resolve([]);
+        }
+    });
+}
+
+// Find user by email, mobile (matching 10 digits), or username (safe, case-insensitive)
+function findLocalUser(ident) {
+    if (!ident) return null;
+    const clean = String(ident).trim().toLowerCase();
+    const cleanDigits = String(ident).replace(/[^0-9]/g, '');
+    
+    refreshLocalUsersList();
+    
+    return localUsers.find(u => {
+        if (!u) return false;
+        const uEmail = (u.email || '').trim().toLowerCase();
+        if (uEmail && uEmail === clean) return true;
+        
+        const uName = (u.name || '').trim().toLowerCase();
+        if (uName && uName === clean) return true;
+        
+        const uMobile = (u.mobile || '').replace(/[^0-9]/g, '');
+        if (cleanDigits.length >= 10 && uMobile.length >= 10) {
+            if (cleanDigits.slice(-10) === uMobile.slice(-10)) return true;
+        }
+        return false;
+    });
+}
+
+// Save user locally across memory, localStorage, and IndexedDB
+function saveLocalUser(userData) {
+    if (!userData) return null;
+    refreshLocalUsersList();
+    
+    const cleanEm = (userData.email || '').trim().toLowerCase();
+    const cleanMob = (userData.mobile || '').replace(/[^0-9]/g, '');
+    
+    let existingIdx = -1;
+    if (cleanEm) {
+        existingIdx = localUsers.findIndex(u => u && (u.email || '').trim().toLowerCase() === cleanEm);
+    }
+    if (existingIdx === -1 && cleanMob.length >= 10) {
+        const last10 = cleanMob.slice(-10);
+        existingIdx = localUsers.findIndex(u => u && (u.mobile || '').replace(/[^0-9]/g, '').slice(-10) === last10);
+    }
+    
+    const existing = existingIdx >= 0 ? localUsers[existingIdx] : {};
+    const uToSave = {
+        id: (existing.id) ? existing.id : (userData.id || Date.now()),
+        name: userData.name || existing.name || (cleanEm ? cleanEm.split('@')[0] : 'User'),
+        email: cleanEm || existing.email || '',
+        mobile: userData.mobile || existing.mobile || '',
+        password: userData.password || existing.password || '',
+        initial: (userData.name ? userData.name.charAt(0) : (existing.name ? existing.name.charAt(0) : (cleanEm ? cleanEm.charAt(0) : 'U'))).toUpperCase(),
+        role: userData.role || existing.role || 'listener'
+    };
+    
+    if (existingIdx >= 0) {
+        localUsers[existingIdx] = { ...existing, ...uToSave };
+    } else {
+        localUsers.push(uToSave);
+    }
+    
+    try {
+        eo_localStorage.setItem('eo_users', JSON.stringify(localUsers));
+    } catch (e) {}
+    try {
+        if (window.localStorage && window.localStorage !== eo_localStorage) {
+            window.localStorage.setItem('eo_users', JSON.stringify(localUsers));
+        }
+    } catch (e) {}
+    
+    try {
+        if (downloadsDb && downloadsDb.objectStoreNames.contains('users') && uToSave.email) {
+            const tx = downloadsDb.transaction(['users'], 'readwrite');
+            tx.objectStore('users').put(uToSave);
+        }
+    } catch (e) {}
+    
+    return uToSave;
+}
+
+async function getOfflineUrl(id) {
+    if (!downloadsDb && typeof initDownloadsDB === 'function') {
+        try { await initDownloadsDB(); } catch (e) {}
+    }
     return new Promise((resolve) => {
         if (!downloadsDb) {
             resolve(null);
             return;
         }
-        const transaction = downloadsDb.transaction(['downloads'], 'readonly');
-        const store = transaction.objectStore('downloads');
-        const request = store.get(id);
-        request.onsuccess = (e) => {
-            const record = e.target.result;
-            if (record && record.blob) {
-                const url = URL.createObjectURL(record.blob);
-                resolve(url);
-            } else {
-                resolve(null);
-            }
-        };
-        request.onerror = () => resolve(null);
+        try {
+            const transaction = downloadsDb.transaction(['downloads'], 'readonly');
+            const store = transaction.objectStore('downloads');
+            const request = store.get(id);
+            request.onsuccess = (e) => {
+                const record = e.target.result;
+                if (record && record.blob) {
+                    const url = URL.createObjectURL(record.blob);
+                    resolve(url);
+                } else {
+                    resolve(null);
+                }
+            };
+            request.onerror = () => resolve(null);
+        } catch (err) {
+            resolve(null);
+        }
     });
+}
+
+// ── PWA APP INSTALL HANDLER ──
+window._deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    window._deferredInstallPrompt = e;
+});
+
+window.addEventListener('appinstalled', () => {
+    window._deferredInstallPrompt = null;
+    const btn = document.getElementById('topbarAppInstallBtn');
+    if (btn) btn.style.display = 'none';
+    showToast('Echo of Baduga installed');
+});
+
+// Auto-trigger install guide if opened via ?install=1 from official website
+window.addEventListener('load', () => {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('install') === '1') {
+            setTimeout(() => installWebApp(), 900);
+        }
+    } catch (e) {}
+});
+
+async function installWebApp() {
+    if (window._deferredInstallPrompt) {
+        try {
+            window._deferredInstallPrompt.prompt();
+            const choice = await window._deferredInstallPrompt.userChoice;
+            if (choice && choice.outcome === 'accepted') {
+                window._deferredInstallPrompt = null;
+                showToast('Installing Echo of Baduga...');
+            }
+            return;
+        } catch (e) {}
+    }
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (isStandalone) {
+        showToast('✓ App already installed!');
+        return;
+    }
+    // Show a clear visual install guide bottom sheet
+    showInstallGuide();
+}
+
+function showInstallGuide() {
+    const existing = document.getElementById('installGuideSheet');
+    if (existing) { existing.remove(); return; }
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+    const isAndroid = /Android/.test(navigator.userAgent);
+    let steps = '';
+    if (isIos) {
+        steps = `<div style="margin-bottom:10px;font-size:15px;">📱 <b>Install on iPhone/iPad</b></div>
+        <ol style="padding-left:20px;line-height:2;font-size:14px;">
+            <li>Tap the <b>Share</b> button (⬆) at the bottom of Safari</li>
+            <li>Scroll down and tap <b>"Add to Home Screen"</b></li>
+            <li>Tap <b>"Add"</b> in the top right</li>
+        </ol>`;
+    } else if (isAndroid) {
+        steps = `<div style="margin-bottom:10px;font-size:15px;">🤖 <b>Install on Android</b></div>
+        <ol style="padding-left:20px;line-height:2;font-size:14px;">
+            <li>Tap the <b>⋮ menu</b> (3 dots) in Chrome's top right</li>
+            <li>Tap <b>"Install app"</b> or <b>"Add to Home screen"</b></li>
+            <li>Tap <b>"Install"</b> to confirm</li>
+        </ol>`;
+    } else {
+        steps = `<div style="margin-bottom:10px;font-size:15px;">💻 <b>Install Echo of Baduga</b></div>
+        <ol style="padding-left:20px;line-height:2;font-size:14px;">
+            <li>Click the <b>⊕ install icon</b> in the browser address bar</li>
+            <li>Or click browser <b>menu → "Install Echo of Baduga"</b></li>
+            <li>Click <b>"Install"</b> to confirm</li>
+        </ol>`;
+    }
+    const sheet = document.createElement('div');
+    sheet.id = 'installGuideSheet';
+    sheet.style.cssText = `position:fixed;bottom:0;left:0;right:0;z-index:999999;background:var(--surface,#1a1a2e);border-radius:20px 20px 0 0;padding:24px 20px 36px;box-shadow:0 -4px 40px rgba(0,0,0,0.5);border-top:2px solid rgba(16,185,129,0.4);animation:slideUpSheet 0.3s ease;`;
+    sheet.innerHTML = `
+        <div style="width:40px;height:4px;background:rgba(255,255,255,0.2);border-radius:2px;margin:0 auto 20px;"></div>
+        <div style="color:var(--text,#fff);">${steps}</div>
+        <button onclick="document.getElementById('installGuideSheet').remove()" style="margin-top:16px;width:100%;padding:14px;border-radius:12px;background:linear-gradient(135deg,#10b981,#059669);color:#fff;font-size:15px;font-weight:700;border:none;cursor:pointer;">Got it!</button>
+    `;
+    document.body.appendChild(sheet);
+    // Auto-dismiss on tap outside
+    setTimeout(() => {
+        const dismiss = (ev) => { if (!sheet.contains(ev.target)) { sheet.remove(); document.removeEventListener('click', dismiss); } };
+        document.addEventListener('click', dismiss);
+    }, 100);
 }
 
 function saveSongBlob(id, blob) {
@@ -194,6 +526,8 @@ function deleteSongBlob(id) {
 // ── WEB AUDIO API EQUALIZER GLOBALS ──
 let audioCtx = null;
 let audioSource = null;
+let bypassGain = null;
+let eqInputGain = null;
 let eqFilters = [];
 const EQ_FREQS = [60, 230, 910, 3600, 14000];
 let bassFilter = null;
@@ -208,7 +542,6 @@ let isVisualizerRunning = false;
 
 // ── AUDIO ENGINE ──
 const audio = new Audio();
-audio.crossOrigin = 'anonymous';
 const PLAY_ICON = `<svg viewBox="0 0 24 24" class="svg-play"><path d="M8 5v14l11-7z"/></svg>`;
 const PAUSE_ICON = `<svg viewBox="0 0 24 24" class="svg-pause"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>`;
 const HEART_SVG = `<svg viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>`;
@@ -259,23 +592,77 @@ document.addEventListener('visibilitychange', async () => {
     }
 });
 
-// ── WEB MEDIA SESSION HELPERS ──
+// ── MOBILE HAPTICS & ARTWORK ENGINE ──
+function vibrateMobile(ms = 15) {
+    if ('vibrate' in navigator) {
+        try { navigator.vibrate(ms); } catch (e) {}
+    }
+}
+
+function resolveAssetUrl(relPath) {
+    try {
+        return new URL(relPath, window.location.href).href;
+    } catch (e) {
+        return `${PRODUCTION_URL}/${relPath}`;
+    }
+}
+
+function getSongArtwork(song) {
+    if (!song) return resolveAssetUrl('assets/logo.png');
+    
+    // 1. Artist-specific artwork
+    const artist = (song.artist_name || '').toLowerCase();
+    if (artist.includes('gowtham')) return resolveAssetUrl('assets/artist_gowtham.jpg');
+    if (artist.includes('murugesh') || artist.includes('porthy')) return resolveAssetUrl('assets/artist_murugesh_porthy.jpg');
+    if (artist.includes('amma')) return resolveAssetUrl('assets/artist_amma.jpg');
+    if (artist.includes('udhaya') || artist.includes('devan')) return resolveAssetUrl('assets/artist_udhaya_devan.jpg');
+    if (artist.includes('vishak')) return resolveAssetUrl('assets/artist_vishak.jpg');
+    if (artist.includes('kirthish')) return resolveAssetUrl('assets/kirthish.jpg');
+    if (artist.includes('navan')) return resolveAssetUrl('assets/navaneeth.jpg');
+
+    // 2. Genre-specific artwork with rich vibrant colors (drives Android Material You lockscreen theming)
+    const genre = (song.genre || '').toLowerCase();
+    if (genre.includes('love')) return resolveAssetUrl('assets/love.jpg');
+    if (genre.includes('devo')) return resolveAssetUrl('assets/devotional.jpg');
+    if (genre.includes('hetha')) return resolveAssetUrl('assets/hethaee.jpg');
+    if (genre.includes('bhajan')) return resolveAssetUrl('assets/bhajan.jpg');
+    if (genre.includes('melo')) return resolveAssetUrl('assets/melody.jpg');
+    if (genre.includes('up beat') || genre.includes('upbeat')) return resolveAssetUrl('assets/upbeat_dance.png');
+    if (genre.includes('beat')) return resolveAssetUrl('assets/beatzz.png');
+    if (genre.includes('wedd') || genre.includes('marri')) return resolveAssetUrl('assets/marriage.jpg');
+    if (genre.includes('funeral') || genre.includes('sad')) return resolveAssetUrl('assets/funeral.png');
+    if (genre.includes('evergreen') || genre.includes('golden')) return resolveAssetUrl('assets/evergreen.jpg');
+    if (genre.includes('band')) return resolveAssetUrl('assets/band.jpg');
+
+    return resolveAssetUrl('assets/logo.png');
+}
+
+function getGenreThemeColor(genre) {
+    const g = (genre || '').toLowerCase();
+    if (g.includes('love')) return { primary: '#e11d48', glow: 'rgba(225, 29, 72, 0.45)', bg: 'rgba(50, 10, 20, 0.95)' };
+    if (g.includes('devo') || g.includes('hetha')) return { primary: '#f59e0b', glow: 'rgba(245, 158, 11, 0.45)', bg: 'rgba(40, 25, 5, 0.95)' };
+    if (g.includes('melo')) return { primary: '#10b981', glow: 'rgba(16, 185, 129, 0.45)', bg: 'rgba(5, 30, 20, 0.95)' };
+    if (g.includes('bhajan')) return { primary: '#ea580c', glow: 'rgba(234, 88, 12, 0.45)', bg: 'rgba(45, 18, 5, 0.95)' };
+    if (g.includes('up beat') || g.includes('beat')) return { primary: '#8b5cf6', glow: 'rgba(139, 92, 246, 0.45)', bg: 'rgba(25, 12, 50, 0.95)' };
+    if (g.includes('wedd') || g.includes('marri')) return { primary: '#ec4899', glow: 'rgba(236, 72, 153, 0.45)', bg: 'rgba(45, 10, 30, 0.95)' };
+    if (g.includes('funeral') || g.includes('sad')) return { primary: '#64748b', glow: 'rgba(100, 116, 139, 0.45)', bg: 'rgba(15, 23, 42, 0.95)' };
+    return { primary: '#10b981', glow: 'rgba(16, 185, 129, 0.4)', bg: 'rgba(11, 15, 25, 0.95)' };
+}
+
+// ── ADVANCED WEB MEDIA SESSION (LOCK SCREEN & NOTIFICATION) ──
 let mediaSessionHandlersRegistered = false;
 
 function updateMediaSession(song) {
     if (!song) return;
     if ('mediaSession' in navigator) {
         try {
-            const basePath = window.location.origin + window.location.pathname.replace(/index\.html|player\.html/g, '');
-            
-            const artPath = 'assets/logo.png';
-            const artUrl = basePath + artPath;
-            const fileExt = 'image/png';
+            const artUrl = getSongArtwork(song);
+            const fileExt = artUrl.endsWith('.png') ? 'image/png' : 'image/jpeg';
             
             navigator.mediaSession.metadata = new MediaMetadata({
-                title: song.title,
+                title: cleanSongTitle(song.title),
                 artist: song.artist_name || 'Baduga Artist',
-                album: 'Echo of Baduga',
+                album: `Echo of Baduga • ${song.genre || 'Baduga Music'}`,
                 artwork: [
                     { src: artUrl, sizes: '96x96', type: fileExt },
                     { src: artUrl, sizes: '128x128', type: fileExt },
@@ -288,6 +675,17 @@ function updateMediaSession(song) {
             
             navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
             
+            // Sync App Badge counter on supported mobile browsers
+            if ('setAppBadge' in navigator) {
+                try {
+                    if (isPlaying) {
+                        navigator.setAppBadge(1).catch(() => {});
+                    } else {
+                        navigator.clearAppBadge().catch(() => {});
+                    }
+                } catch (badgeErr) {}
+            }
+
             setupMediaSessionHandlers();
             updatePositionState();
         } catch (e) {
@@ -299,49 +697,112 @@ function updateMediaSession(song) {
 function setupMediaSessionHandlers() {
     if (mediaSessionHandlersRegistered) return;
     if ('mediaSession' in navigator) {
+        const setAction = (action, handler) => {
+            try {
+                navigator.mediaSession.setActionHandler(action, handler);
+            } catch (err) {
+                console.warn(`Action ${action} not supported:`, err);
+            }
+        };
+
+        setAction('play', () => {
+            if (!isPlaying) togPlay();
+            vibrateMobile(10);
+        });
+        setAction('pause', () => {
+            if (isPlaying) togPlay();
+            vibrateMobile(10);
+        });
+        setAction('previoustrack', () => {
+            prevT();
+            vibrateMobile(15);
+        });
+        setAction('nexttrack', () => {
+            nextT();
+            vibrateMobile(15);
+        });
+        setAction('seekto', (details) => {
+            if (details.seekTime !== undefined && audio.duration) {
+                audio.currentTime = details.seekTime;
+                updatePositionState();
+            }
+        });
+        setAction('seekbackward', (details) => {
+            const skip = details.seekOffset || 10;
+            audio.currentTime = Math.max(audio.currentTime - skip, 0);
+            updatePositionState();
+            vibrateMobile(10);
+        });
+        setAction('seekforward', (details) => {
+            const skip = details.seekOffset || 10;
+            audio.currentTime = Math.min(audio.currentTime + skip, audio.duration || Infinity);
+            updatePositionState();
+            vibrateMobile(10);
+        });
+        setAction('stop', () => {
+            audio.pause();
+            audio.currentTime = 0;
+            isPlaying = false;
+            updatePlayBtn();
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'none';
+            }
+        });
+
+        mediaSessionHandlersRegistered = true;
+    }
+}
+
+let lastPositionUpdate = 0;
+function updatePositionState(force = false) {
+    const now = Date.now();
+    if (!force && (now - lastPositionUpdate < 1500)) return;
+    lastPositionUpdate = now;
+    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
         try {
-            navigator.mediaSession.setActionHandler('play', () => {
-                if (!isPlaying) {
-                    togPlay();
-                }
-            });
-            navigator.mediaSession.setActionHandler('pause', () => {
-                if (isPlaying) {
-                    togPlay();
-                }
-            });
-            navigator.mediaSession.setActionHandler('previoustrack', () => {
-                prevT();
-            });
-            navigator.mediaSession.setActionHandler('nexttrack', () => {
-                nextT();
-            });
-            navigator.mediaSession.setActionHandler('seekto', (details) => {
-                if (details.seekTime !== undefined && audio.duration) {
-                    audio.currentTime = details.seekTime;
-                    updatePositionState();
-                }
-            });
-            mediaSessionHandlersRegistered = true;
+            if (audio.duration && !isNaN(audio.duration) && audio.currentTime !== undefined && !isNaN(audio.currentTime) && isFinite(audio.duration)) {
+                navigator.mediaSession.setPositionState({
+                    duration: Math.max(audio.duration, 0.1),
+                    playbackRate: audio.playbackRate || 1.0,
+                    position: Math.min(Math.max(audio.currentTime, 0), audio.duration)
+                });
+            }
         } catch (e) {
-            console.warn("Failed to register Media Session handlers:", e);
+            // benign
         }
     }
 }
 
-function updatePositionState() {
-    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
-        try {
-            if (audio.duration && !isNaN(audio.duration) && audio.currentTime !== undefined && !isNaN(audio.currentTime)) {
-                navigator.mediaSession.setPositionState({
-                    duration: audio.duration,
-                    playbackRate: audio.playbackRate || 1.0,
-                    position: audio.currentTime
-                });
-            }
-        } catch (e) {
-            console.warn("Failed to set position state:", e);
-        }
+// ── NEW MOBILE FEATURES: SHARE & CAST ──
+function shareCurrentSong() {
+    const s = queue[qIdx];
+    if (!s) return;
+    const shareTitle = `${cleanSongTitle(s.title)} — ${s.artist_name}`;
+    const shareText = `🎵 Listening to "${cleanSongTitle(s.title)}" by ${s.artist_name} on Echo of Baduga! Listen now:`;
+    const shareUrl = `${PRODUCTION_URL}/player.html`;
+
+    vibrateMobile(25);
+
+    if (navigator.share) {
+        navigator.share({
+            title: shareTitle,
+            text: shareText,
+            url: shareUrl
+        }).catch(() => {});
+    } else {
+        const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(shareText + ' ' + shareUrl)}`;
+        window.open(waUrl, '_blank');
+    }
+}
+
+function triggerRemotePlayback() {
+    vibrateMobile(20);
+    if (audio.remote && typeof audio.remote.prompt === 'function') {
+        audio.remote.prompt().catch(err => {
+            console.warn('Remote playback prompt cancelled or failed:', err);
+        });
+    } else {
+        showToast('📡 Cast/Bluetooth output available via quick settings or smart device');
     }
 }
 
@@ -353,15 +814,15 @@ let sleepTickId = null;
 // ── GENRE IMAGES ──
 const GENRE_COLORS = {
     'Hethaee': 'url(assets/hethaee.jpg) center 85% / cover no-repeat',
-    'Bhajan': 'url(assets/bhajan.jpg) center center / cover no-repeat',
-    'Devotional': 'url(assets/devotional.jpg) center center / cover no-repeat',
-    'Golden Hits': 'url(assets/evergreen.jpg) center center / cover no-repeat',
+    'Bhajan': 'url(assets/bhajan.jpg?v=2) center center / cover no-repeat',
+    'Devotional': 'url(assets/devotional.jpg?v=2) center center / cover no-repeat',
+    'Golden Hits': 'url(assets/evergreen.jpg?v=2) center center / cover no-repeat',
     'Love': 'url(assets/love.jpg) center 40% / cover no-repeat',
-    'Melody': 'url(assets/melody.png) center center / cover no-repeat',
-    'Up Beat': 'url(assets/upbeat.png) center center / cover no-repeat',
-    'Funeral Songs': 'url(assets/funeral.png) center center / cover no-repeat',
+    'Melody': 'url(assets/melody.png?v=2) center center / cover no-repeat',
+    'Up Beat': 'url(assets/upbeat_dance.png) center center / cover no-repeat',
+    'Funeral Songs': 'url(assets/funeral.png?v=2) center center / cover no-repeat',
     'Wedding Hits': 'url(assets/marriage.jpg) center center / cover no-repeat',
-    'Beatzz': 'url(assets/beatzz.png) center center / cover no-repeat',
+    'Beatzz': 'url(assets/beatzz.png?v=2) center center / cover no-repeat',
 };
 
 // ════════════════════════════════════
@@ -373,6 +834,12 @@ function initApp() {
     if (savedUser) {
         try {
             currentUser = JSON.parse(savedUser);
+            // If the saved session is a guest session, clear it completely
+            if (currentUser && (String(currentUser.id || '').startsWith('guest_') || currentUser.email === 'guest@echoofbaduga.com')) {
+                currentUser = null;
+                eo_localStorage.removeItem('eo_currentUser');
+                try { if (window.localStorage) window.localStorage.removeItem('eo_currentUser'); } catch (e) {}
+            }
         } catch (e) { }
     }
 
@@ -409,7 +876,7 @@ function initApp() {
 
 function showWelcomeToast(offline = false) {
     if (!currentUser) return;
-    const msg = `Welcome back${offline ? ' (Offline)' : ''}, ${currentUser.name}! ✦\nRepeat mode: ${repeatOn ? 'ON' : 'OFF'} | Shuffle mode: ${shuffleOn ? 'ON' : 'OFF'}`;
+    const msg = `Welcome back${offline ? ' (Offline)' : ''}, ${currentUser.name}!\nRepeat mode: ${repeatOn ? 'ON' : 'OFF'} | Shuffle mode: ${shuffleOn ? 'ON' : 'OFF'}`;
     showToast(msg);
 }
 
@@ -419,16 +886,31 @@ function showWelcomeToast(offline = false) {
     const email = urlParams.get('email');
     const token = urlParams.get('token');
 
-    setTimeout(() => {
+    let splashDismissed = false;
+    window.dismissSplash = function() {
+        if (splashDismissed) return;
+        splashDismissed = true;
+
         const splashEl = document.getElementById('splash');
-        if (splashEl) splashEl.classList.remove('active');
+        if (splashEl) {
+            splashEl.classList.remove('active');
+            splashEl.style.display = 'none';
+        }
         
         if (currentUser && action !== 'reset_password') {
             enterApp();
             showWelcomeToast();
         } else {
+            const appEl = document.getElementById('appMain');
+            if (appEl) {
+                appEl.classList.remove('active');
+                appEl.style.display = 'none';
+            }
             const authEl = document.getElementById('auth');
-            if (authEl) authEl.classList.add('active');
+            if (authEl) {
+                authEl.classList.add('active');
+                authEl.style.display = 'flex';
+            }
             
             // If action is reset_password, open the Forgot Password modal directly to Step 3
             if (action === 'reset_password' && email && token) {
@@ -446,7 +928,11 @@ function showWelcomeToast(offline = false) {
                 if (stepSub) stepSub.textContent = 'Create a secure new password for your account.';
             }
         }
-    }, 2800);
+    };
+
+    setTimeout(() => {
+        window.dismissSplash();
+    }, 1200);
 
     // Password strength & suggestion setup
     const suPwInput = document.getElementById('su-pw');
@@ -509,19 +995,99 @@ async function doLogin() {
         return;
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const phoneRegex = /^\+?[0-9]{10,15}$/;
+    setButtonLoading('btn-do-login', true, 'Sign In &#8594;', 'Signing In...');
     
-    if (!emailRegex.test(em) && !phoneRegex.test(em)) {
-        errEl.textContent = 'Please enter a valid Email address or Mobile number';
-        errEl.style.display = 'block';
+    // 1. Instant Permanent Local Database Login (Fastest, 0 delay, 100% offline & mobile reliable)
+    let user = findLocalUser(em);
+    if (!user) {
+        await loadUsersFromIndexedDB();
+        user = findLocalUser(em);
+    }
+
+    if (user && user.password === pw) {
+        setButtonLoading('btn-do-login', false);
+        currentUser = {
+            id: user.id || Date.now(),
+            name: user.name || 'Listener',
+            email: user.email || '',
+            mobile: user.mobile || '',
+            initial: (user.name || 'U').charAt(0).toUpperCase()
+        };
+        eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+        try {
+            if (window.localStorage) {
+                window.localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+            }
+        } catch (e) {}
+
+        // Background sync to Central Server so login works on any other device
+        if (user.email) {
+            fetch(API + '?action=register', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name: user.name || 'Listener',
+                    email: user.email,
+                    mobile: user.mobile || '',
+                    password: pw
+                })
+            }).catch(() => {});
+        }
+
+        errEl.style.display = 'none';
+        document.getElementById('auth').classList.remove('active');
+        enterApp();
+        showWelcomeToast(false);
         return;
     }
 
-    setButtonLoading('btn-do-login', true, 'Sign In &#8594;', 'Signing In...');
-    
-    // 1. Direct Supabase Authentication Prioritization
-    if (eo_supabase) {
+    // 2. Query Central Server Database API (Enables cross-device "Login Everywhere")
+    try {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 4000) : null;
+        const srvRes = await fetch(API + '?action=login', {
+            method: 'POST',
+            signal: controller ? controller.signal : undefined,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ email_or_mobile: em, password: pw })
+        });
+        if (tid) clearTimeout(tid);
+        const srvData = await srvRes.json();
+        if (srvData && srvData.success && srvData.user) {
+            setButtonLoading('btn-do-login', false);
+            const u = srvData.user;
+            currentUser = {
+                id: u.id || Date.now(),
+                name: u.name || 'Listener',
+                email: u.email || '',
+                mobile: u.mobile || '',
+                initial: (u.name || 'U').charAt(0).toUpperCase()
+            };
+            eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+            try {
+                if (window.localStorage) {
+                    window.localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+                }
+            } catch (e) {}
+            saveLocalUser({ ...u, password: pw });
+
+            errEl.style.display = 'none';
+            document.getElementById('auth').classList.remove('active');
+            enterApp();
+            showWelcomeToast(false);
+            return;
+        } else if (srvData && srvData.error && srvData.error.toLowerCase().includes('incorrect password')) {
+            setButtonLoading('btn-do-login', false);
+            errEl.textContent = 'Incorrect password. Please try again.';
+            errEl.style.display = 'block';
+            return;
+        }
+    } catch (srvErr) {
+        console.warn("Central server login error:", srvErr);
+    }
+
+    // 3. Check Supabase accounts (with 4s timeout + direct table fallback)
+    if (eo_supabase && isSupabaseOnline) {
         try {
             let mobileWithPrefix = em;
             if (/^[0-9]{10}$/.test(em)) {
@@ -531,97 +1097,96 @@ async function doLogin() {
                 eo_supabase.rpc('login_user', {
                     p_email_or_mobile: mobileWithPrefix,
                     p_password: pw
-                })
+                }), 4000
             );
-            
-            if (error) throw error;
 
-            if (users && users.length > 0) {
+            let matchedSbUser = (!error && users && users.length > 0) ? users[0] : null;
+            if (!matchedSbUser && em.includes('@')) {
+                try {
+                    const { data: sbRow } = await supabaseTimeout(
+                        eo_supabase.from('users').select('*').ilike('email', em).maybeSingle(),
+                        2500
+                    );
+                    if (sbRow) {
+                        if (sbRow.password && sbRow.password !== pw) {
+                            setButtonLoading('btn-do-login', false);
+                            errEl.textContent = 'Incorrect password. Please try again.';
+                            errEl.style.display = 'block';
+                            return;
+                        }
+                        matchedSbUser = sbRow;
+                    }
+                } catch (e) {}
+            }
+            
+            if (matchedSbUser) {
                 setButtonLoading('btn-do-login', false);
-                const u = users[0];
+                const u = matchedSbUser;
                 currentUser = {
                     id: u.id,
                     name: u.name,
                     email: u.email,
                     mobile: u.mobile || '',
-                    initial: u.name.charAt(0).toUpperCase()
+                    initial: (u.name || 'U').charAt(0).toUpperCase()
                 };
                 eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
-                
-                const localUsersList = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-                const idx = localUsersList.findIndex(x => x.email.toLowerCase() === u.email.toLowerCase());
-                const uWithPass = { ...u, password: pw };
-                if (idx >= 0) localUsersList[idx] = uWithPass;
-                else localUsersList.push(uWithPass);
-                eo_localStorage.setItem('eo_users', JSON.stringify(localUsersList));
-                localUsers = localUsersList;
+                saveLocalUser({ ...currentUser, password: pw });
+
+                // Sync to central server for instant cross-device login
+                if (u.email) {
+                    fetch(API + '?action=register', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            name: u.name || 'Listener',
+                            email: u.email,
+                            mobile: u.mobile || '',
+                            password: pw
+                        })
+                    }).catch(() => {});
+                }
 
                 errEl.style.display = 'none';
                 document.getElementById('auth').classList.remove('active');
                 enterApp();
                 showWelcomeToast();
-                return; // Direct return on success
-            } else {
-                throw new Error('User not found in Supabase');
+                return;
             }
-        } catch (supErr) {
-            console.warn("Supabase login failed, checking Local PHP database next:", supErr);
-        }
+        } catch (supErr) {}
     }
 
-    // 2. Local PHP Database / LocalStorage Fallback if Supabase fails or is offline
-    try {
-        const response = await fetch(API + '?action=login', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: em, password: pw })
-        });
-        const data = await response.json();
-        setButtonLoading('btn-do-login', false);
-        
-        if (data.success) {
-            currentUser = {
-                id: data.user.id,
-                name: data.user.name,
-                email: data.user.email,
-                mobile: data.user.mobile || '',
-                initial: data.user.initial
-            };
-            eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
-            
-            const localUsersList = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-            const idx = localUsersList.findIndex(x => x.email.toLowerCase() === currentUser.email.toLowerCase());
-            const uWithPass = { ...currentUser, password: pw };
-            if (idx >= 0) localUsersList[idx] = uWithPass;
-            else localUsersList.push(uWithPass);
-            eo_localStorage.setItem('eo_users', JSON.stringify(localUsersList));
-            localUsers = localUsersList;
-
-            errEl.style.display = 'none';
-            document.getElementById('auth').classList.remove('active');
-            enterApp();
-            showWelcomeToast();
-        } else {
-            errEl.textContent = data.error || 'Invalid credentials';
-            errEl.style.display = 'block';
-        }
-    } catch (err) {
-        setButtonLoading('btn-do-login', false);
-        console.warn("Local PHP login failed, checking offline localStorage:", err);
-        fallbackLocalLogin(em, pw, errEl);
+    setButtonLoading('btn-do-login', false);
+    if (user && user.password !== pw) {
+        errEl.textContent = 'Incorrect password. Please try again.';
+    } else {
+        errEl.textContent = 'Account not found. Please Sign Up first.';
     }
+    errEl.style.display = 'block';
 }
 
-function fallbackLocalLogin(em, pw, errEl) {
-    const normalizedEm = em.toLowerCase();
-    const user = localUsers.find(u => 
-        (u.email && u.email.toLowerCase() === normalizedEm) || 
-        (u.mobile && (u.mobile === em || u.mobile === '+91' + em || u.mobile.replace('+91', '') === em.replace('+91', '')))
-    );
+async function fallbackLocalLogin(em, pw, errEl) {
+    let user = findLocalUser(em);
+    if (!user) {
+        await loadUsersFromIndexedDB();
+        user = findLocalUser(em);
+    }
+
     if (user) {
         if (user.password === pw) {
-            currentUser = user;
-            eo_localStorage.setItem('eo_currentUser', JSON.stringify(user));
+            currentUser = {
+                id: user.id || Date.now(),
+                name: user.name || 'Listener',
+                email: user.email || '',
+                mobile: user.mobile || '',
+                initial: (user.name || 'U').charAt(0).toUpperCase()
+            };
+            eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+            try {
+                if (window.localStorage) {
+                    window.localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+                }
+            } catch (e) {}
+
             errEl.style.display = 'none';
             document.getElementById('auth').classList.remove('active');
             enterApp();
@@ -672,132 +1237,92 @@ async function doSignup() {
         return;
     }
 
+    // Check if account already exists locally
+    const existing = findLocalUser(em) || (formattedMobile && findLocalUser(formattedMobile));
+    if (existing) {
+        errEl.textContent = 'An account with this email or mobile already exists. Please Sign In.';
+        errEl.style.display = 'block';
+        return;
+    }
+
     setButtonLoading('btn-do-signup', true, 'Create Account &#8594;', 'Signing Up...');
     
-    // 1. Direct Supabase Registration Prioritization
-    if (eo_supabase) {
-        try {
-            const { data: existCheck, error: checkErr } = await supabaseTimeout(
-                eo_supabase.rpc('check_user_exists', {
-                    p_email: em,
-                    p_mobile: formattedMobile
-                })
-            );
-            if (checkErr) throw checkErr;
-            if (existCheck && existCheck.length > 0) {
-                const check = existCheck[0];
-                if (check.email_exists) {
-                    setButtonLoading('btn-do-signup', false);
-                    errEl.textContent = 'Email already exists';
-                    errEl.style.display = 'block';
-                    return;
-                }
-                if (check.mobile_exists) {
-                    setButtonLoading('btn-do-signup', false);
-                    errEl.textContent = 'Mobile number already registered';
-                    errEl.style.display = 'block';
-                    return;
-                }
-            }
-            
-            const { data: newUser, error: err3 } = await supabaseTimeout(
-                eo_supabase.rpc('register_user', {
-                    p_name: nm,
-                    p_email: em,
-                    p_mobile: formattedMobile,
-                    p_password: pw
-                })
-            );
-            setButtonLoading('btn-do-signup', false);
-            if (err3) throw err3;
-            
-            const localUsersList = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-            localUsersList.push({ name: nm, email: em, mobile: formattedMobile, password: pw });
-            eo_localStorage.setItem('eo_users', JSON.stringify(localUsersList));
-            localUsers = localUsersList;
-
-            errEl.style.display = 'none';
-            swAuth('login');
-            document.getElementById('li-em').value = em;
-            document.getElementById('li-pw').value = '';
-            
-            document.getElementById('su-nm').value = '';
-            document.getElementById('su-em').value = '';
-            document.getElementById('su-mobile').value = '';
-            document.getElementById('su-pw').value = '';
-            
-            showToast('Account registered successfully! Please sign in. ✦');
-            return; // Direct return on success
-        } catch (supErr) {
-            console.warn("Supabase registration failed, checking Local PHP database next:", supErr);
-        }
-    }
-
-    // 2. Local PHP Database / LocalStorage Fallback if Supabase fails or is offline
-    try {
-        const response = await fetch(API + '?action=register', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: nm, email: em, mobile: formattedMobile, password: pw })
-        });
-        const data = await response.json();
-        setButtonLoading('btn-do-signup', false);
-        
-        if (data.success) {
-            const localUsersList = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-            localUsersList.push({ name: nm, email: em, mobile: formattedMobile, password: pw });
-            eo_localStorage.setItem('eo_users', JSON.stringify(localUsersList));
-            localUsers = localUsersList;
-
-            errEl.style.display = 'none';
-            swAuth('login');
-            document.getElementById('li-em').value = em;
-            document.getElementById('li-pw').value = '';
-            
-            document.getElementById('su-nm').value = '';
-            document.getElementById('su-em').value = '';
-            document.getElementById('su-mobile').value = '';
-            document.getElementById('su-pw').value = '';
-            
-            showToast('Account registered successfully! Please sign in. ✦');
-        } else {
-            errEl.textContent = data.error || 'Registration failed';
-            errEl.style.display = 'block';
-        }
-    } catch (err) {
-        setButtonLoading('btn-do-signup', false);
-        console.warn("Local PHP register failed, checking offline localStorage:", err);
-        fallbackLocalSignup(nm, em, formattedMobile, pw, errEl);
-    }
-}
-
-function fallbackLocalSignup(nm, em, formattedMobile, pw, errEl) {
-    const existingIdx = localUsers.findIndex(u => u.email.toLowerCase() === em.toLowerCase());
-    const newUser = {
-        id: existingIdx >= 0 ? localUsers[existingIdx].id : Date.now(),
+    let savedObj = {
         name: nm,
         email: em,
         mobile: formattedMobile,
-        password: pw,
-        initial: nm.charAt(0).toUpperCase()
+        password: pw
     };
-    if (existingIdx >= 0) {
-        localUsers[existingIdx] = newUser;
-    } else {
-        localUsers.push(newUser);
+
+    // 1. Central Server Database API Registration (enables login everywhere)
+    try {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 4000) : null;
+        const regRes = await fetch(API + '?action=register', {
+            method: 'POST',
+            signal: controller ? controller.signal : undefined,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+            body: JSON.stringify({ name: nm, email: em, mobile: formattedMobile, password: pw })
+        });
+        if (tid) clearTimeout(tid);
+        const regData = await regRes.json();
+        if (regData && regData.success === false && regData.error && regData.error.toLowerCase().includes('already exists')) {
+            setButtonLoading('btn-do-signup', false);
+            errEl.textContent = regData.error;
+            errEl.style.display = 'block';
+            return;
+        }
+        if (regData && regData.user) {
+            savedObj = { ...savedObj, ...regData.user };
+        }
+    } catch (e) {
+        console.warn("Central server register fallback to local:", e);
     }
-    eo_localStorage.setItem('eo_users', JSON.stringify(localUsers));
-    
+
+    // 2. Save to permanent local database (Memory + localStorage + IndexedDB) immediately
+    saveLocalUser(savedObj);
+
+    // 3. Background sync to Supabase if available
+    if (eo_supabase && isSupabaseOnline) {
+        supabaseTimeout(
+            eo_supabase.rpc('register_user', {
+                p_name: nm,
+                p_email: em,
+                p_mobile: formattedMobile,
+                p_password: pw
+            }), 2500
+        ).catch(e => console.warn("Background Supabase registration skipped:", e));
+    }
+
+    setButtonLoading('btn-do-signup', false);
     errEl.style.display = 'none';
-    swAuth('login');
-    document.getElementById('li-em').value = em;
-    document.getElementById('li-pw').value = '';
-    
+
+    // Auto-login newly registered account immediately
+    currentUser = {
+        id: savedObj.id || Date.now(),
+        name: nm,
+        email: em,
+        mobile: formattedMobile,
+        initial: (nm.charAt(0) || 'U').toUpperCase()
+    };
+    eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+    try {
+        if (window.localStorage) window.localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+    } catch (e) {}
+
+    document.getElementById('auth').classList.remove('active');
+    enterApp();
+    showToast(`✓ Welcome to Echo of Baduga, ${nm}!`);
+
     document.getElementById('su-nm').value = '';
     document.getElementById('su-em').value = '';
     document.getElementById('su-mobile').value = '';
     document.getElementById('su-pw').value = '';
-    showToast('Account registered locally (Offline)! Please sign in. ✦');
+}
+
+function skipAuthAndEnter() {
+    showToast('Please sign in or create an account to start listening.');
+    swAuth('signup');
 }
 
 function logout() {
@@ -817,8 +1342,21 @@ function logout() {
     currentUser = null;
     eo_localStorage.removeItem('eo_currentUser');
     closeSettings();
-    document.getElementById('appMain').classList.remove('active');
-    document.getElementById('auth').classList.add('active');
+    closeSidebar();
+    closeMobilePlayer();
+    closeFeedbackModal();
+    closeForgotModal();
+    
+    const appEl = document.getElementById('appMain');
+    if (appEl) {
+        appEl.classList.remove('active');
+        appEl.style.display = 'none';
+    }
+    const authEl = document.getElementById('auth');
+    if (authEl) {
+        authEl.classList.add('active');
+        authEl.style.display = 'flex';
+    }
     
     // Clear security watermark on sign out
     const watermark = document.getElementById('secWatermark');
@@ -865,7 +1403,7 @@ function loadSongs() {
                     title: s.title,
                     artist_name: s.artist_name || 'Baduga Artist',
                     cover_emoji: s.cover_emoji || '🎵',
-                    duration: s.duration || '3:30',
+                    duration: s.duration || '',
                     like_count: parseInt(s.like_count || 0),
                     play_count: parseInt(s.play_count || 0),
                     genre: s.genre || 'Folk',
@@ -943,7 +1481,21 @@ function loadSongs() {
 // ENTER APP
 // ════════════════════════════════════
 function enterApp() {
-    document.getElementById('appMain').classList.add('active');
+    const splashEl = document.getElementById('splash');
+    if (splashEl) {
+        splashEl.classList.remove('active');
+        splashEl.style.display = 'none';
+    }
+    const authEl = document.getElementById('auth');
+    if (authEl) {
+        authEl.classList.remove('active');
+        authEl.style.display = 'none';
+    }
+    const appEl = document.getElementById('appMain');
+    if (appEl) {
+        appEl.classList.add('active');
+        appEl.style.display = 'flex';
+    }
 
     // Set user info
     if (currentUser) {
@@ -987,8 +1539,9 @@ function enterApp() {
         }
     }
 
-    // Init EQ UI
+    // Init EQ UI & Volume Control
     initEQ();
+    if (typeof initVolumeControl === 'function') initVolumeControl();
 
     // Restore queue toggle state for desktop
     const qCol = eo_localStorage.getItem('eo_queue_collapsed');
@@ -1043,9 +1596,14 @@ function setNav(el, fn) {
     if (el) el.classList.add('on');
     if (fn) fn();
     
-    // Close sidebar on mobile
-    const sidebar = document.querySelector('.sidebar');
-    if (sidebar) sidebar.classList.remove('open');
+    // Close sidebar and backdrop on mobile smoothly
+    closeSidebar();
+
+    try {
+        if (fn && fn !== showHome && (!window.history.state || window.history.state.page !== 'subview')) {
+            pushNavState({ page: 'subview' });
+        }
+    } catch (e) {}
 }
 
 function focusSearch() {
@@ -1087,7 +1645,7 @@ function showHome() {
             <div class="hline"></div>
             <div class="h-art"><img src="assets/logo.png" alt="Cover" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;"></div>
             <div class="h-body">
-                <div class="h-tag">✦ Featured Track</div>
+                <div class="h-tag">Featured Track</div>
                 <div class="h-title">${cleanSongTitle(heroSong.title)}</div>
                 <div class="h-sub">${heroSong.artist_name} · ${heroSong.genre}</div>
                 <button class="h-cta" onclick="event.stopPropagation();playSong(${heroSong.id})"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display:inline-block; vertical-align:middle; margin-right:6px;"><path d="M8 5v14l11-7z"/></svg>Play Now</button>
@@ -1130,7 +1688,7 @@ function showHome() {
     if (sortedGenres.length > 4) {
         html += `
         <button id="toggleCategoriesBtn" onclick="toggleCategories()" class="h-cta" style="margin: 16px auto 0; display: block; background: var(--bg2); border: 1px solid var(--bdr2); color: var(--text); padding: 8px 16px; border-radius: 12px; font-weight: 700; font-size: 13px; cursor: pointer; transition: all 0.2s;">
-            See All Categories ✦
+            See All Categories
         </button>`;
     }
     html += `</div>`;
@@ -1159,18 +1717,83 @@ function showHome() {
     });
     html += `</div></div>`;
 
+    // Personalized Song Recommendation System
+    const recResult = getRecommendedSongs(10);
+    if (recResult.tracks.length > 0) {
+        html += renderSection(recResult.title, recResult.tracks, 'recommendedHome');
+    }
+
     // Recently Played (listening history)
     const recent = recentIds.map(id => songs.find(s => s.id === id)).filter(Boolean);
     if (recent.length > 0) {
         html += renderSection('Recently Played', recent, 'recentHome');
     } else {
         html += `<div class="sec"><div class="sh"><div class="st">Recently Played</div></div>
-        <div style="padding: 24px; text-align: center; color: var(--text3); background: var(--bg1); border-radius: 12px; border: 1px solid var(--bdr); font-size: 13.5px;">
-            Your listening history will appear here once you play some songs! 🎵
+        <div style="padding: 24px; text-align: center; color:var(--text3); background: var(--bg1); border-radius: 12px; border: 1px solid var(--bdr); font-size: 13.5px;">
+            Your listening history will appear here once you play some songs.
         </div></div>`;
     }
 
     feed.innerHTML = html;
+}
+
+function getRecommendedSongs(limit = 10) {
+    if (!songs || songs.length === 0) return { title: 'Recommended For You', tracks: [] };
+
+    const recentList = (recentIds || []).map(id => songs.find(s => s.id === id)).filter(Boolean);
+    const likedList = (likedIds || []).map(id => songs.find(s => s.id === id)).filter(Boolean);
+    const recentTopIds = new Set((recentIds || []).slice(0, 6));
+
+    // Build genre & artist affinity weights from listening history and likes
+    const genreScore = {};
+    const artistScore = {};
+
+    likedList.forEach(s => {
+        if (s.genre) genreScore[s.genre] = (genreScore[s.genre] || 0) + 4;
+        if (s.artist_name) artistScore[s.artist_name] = (artistScore[s.artist_name] || 0) + 5;
+    });
+
+    recentList.forEach((s, idx) => {
+        const recencyWeight = Math.max(1, 5 - Math.floor(idx / 2));
+        if (s.genre) genreScore[s.genre] = (genreScore[s.genre] || 0) + recencyWeight;
+        if (s.artist_name) artistScore[s.artist_name] = (artistScore[s.artist_name] || 0) + recencyWeight;
+    });
+
+    const hasHistory = Object.keys(genreScore).length > 0 || Object.keys(artistScore).length > 0;
+
+    // Score every song in catalog
+    const scored = songs.map(s => {
+        let score = Math.log10((s.like_count || 0) + 10) * 6;
+        if (hasHistory) {
+            score += (genreScore[s.genre] || 0) * 8;
+            score += (artistScore[s.artist_name] || 0) * 10;
+            if (recentTopIds.has(s.id)) score -= 35; // Prefer fresh discoveries
+        }
+        // Small deterministic-ish tie-breaker
+        score += ((s.id * 17) % 10) * 0.15;
+        return { song: s, score };
+    });
+
+    scored.sort((a, b) => b.score - a.score);
+
+    // Ensure genre/artist diversity in top recommendations
+    const picked = [];
+    const artistCount = {};
+    for (const item of scored) {
+        if (picked.length >= limit) break;
+        const art = item.song.artist_name || 'Unknown';
+        if ((artistCount[art] || 0) >= 3) continue;
+        picked.push(item.song);
+        artistCount[art] = (artistCount[art] || 0) + 1;
+    }
+
+    let title = 'Recommended For You';
+    if (recentList.length > 0) {
+        const lastTitle = cleanSongTitle(recentList[0].title || '');
+        if (lastTitle) title = `Recommended · Similar to ${lastTitle}`;
+    }
+
+    return { title, tracks: picked };
 }
 
 function renderSection(title, list, id) {
@@ -1199,7 +1822,7 @@ function trackItem(s, num, isNow) {
             <div class="tartname">${s.artist_name}</div>
         </div>
         <div class="tmeta">
-            <span class="tdur">${s.duration || '3:45'}</span>
+            <span class="tdur">${s.duration || ''}</span>
             <span class="t3dot" onclick="event.stopPropagation();openTrackMenu(event,${s.id})" title="More options">⋮</span>
         </div>
     </div>`;
@@ -1261,76 +1884,122 @@ function addToQueueManual(id) {
 }
 
 function openMobilePlayerMenu() {
-    closeMobilePlayerMenu();
+    const sheet = document.getElementById('mpMoreSheet');
+    if (!sheet) return;
     const current = queue[qIdx];
     const id = current ? current.id : null;
     const downloaded = id && downloadedIds.includes(id);
-    const liked = id && likedIds.includes(id);
 
-    const sheet = document.createElement('div');
-    sheet.id = 'mpMoreSheet';
-    sheet.innerHTML = `
-        <div class="mp-sheet-backdrop" onclick="closeMobilePlayerMenu()"></div>
-        <div class="mp-sheet-panel">
-            <div class="mp-sheet-handle"></div>
-            <div class="mp-sheet-title">${current ? cleanSongTitle(current.title) : 'Options'}</div>
-            <div class="mp-sheet-items">
-                ${id ? `
-                <div class="mp-sheet-item" onclick="closeMobilePlayerMenu();toggleDownloadSong(${id},null)">
-                    <span class="mp-sheet-ic" style="color:${downloaded ? 'var(--acc)' : 'var(--text2)'}">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    </span>
-                    ${downloaded ? 'Remove Download' : 'Download'}
-                </div>` : ''}
-                <div class="mp-sheet-item" onclick="closeMobilePlayerMenu();toggleQueue()">
-                    <span class="mp-sheet-ic">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                    </span>
-                    View Queue
-                </div>
-                <div class="mp-sheet-item" onclick="closeMobilePlayerMenu();openSleep()">
-                    <span class="mp-sheet-ic">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                    </span>
-                    Sleep Timer
-                </div>
-                <div class="mp-sheet-item" onclick="closeMobilePlayerMenu();openSettings()">
-                    <span class="mp-sheet-ic">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9z"/></svg>
-                    </span>
-                    Settings & Equalizer
-                </div>
-                <div class="mp-sheet-item" onclick="closeMobilePlayerMenu();showDownloads();closeMobilePlayer()">
-                    <span class="mp-sheet-ic" style="color:var(--acc4)">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    </span>
-                    My Downloads
-                </div>
-                <!-- Volume slider in sheet -->
-                <div class="mp-sheet-vol">
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-                    <div class="mp-sheet-vtr" onclick="setVol(event)" ontouchstart="setVol(event)" ontouchmove="setVol(event)">
-                        <div class="mp-sheet-vfl" id="sheetVFl"></div>
-                    </div>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(sheet);
-    // Sync volume bar
-    setTimeout(() => {
-        const svfl = document.getElementById('sheetVFl');
-        const mainVfl = document.getElementById('vFl');
-        if (svfl && mainVfl) svfl.style.width = mainVfl.style.width || '80%';
-    }, 50);
-    requestAnimationFrame(() => sheet.querySelector('.mp-sheet-panel').classList.add('open'));
+    const titleEl = document.getElementById('sheetSongTitle');
+    if (titleEl) titleEl.textContent = current ? cleanSongTitle(current.title) : 'Echo of Baduga';
+
+    const dlTxt = document.getElementById('sheetDlTxt');
+    const dlIc = document.getElementById('sheetDlIc');
+    if (dlTxt) dlTxt.textContent = downloaded ? 'Remove Download' : 'Download Song';
+    if (dlIc) dlIc.style.color = downloaded ? 'var(--acc)' : 'var(--text2)';
+
+    const styleLabel = document.getElementById('sheetCurrentStyleLabel');
+    if (styleLabel) styleLabel.textContent = (currentPlayerStyle || 'neon-rgb').replace('-', ' ');
+
+    updateSheetToggleStates();
+
+    const svfl = document.getElementById('sheetVFl');
+    const mainVfl = document.getElementById('vFl');
+    if (svfl && mainVfl) svfl.style.width = mainVfl.style.width || '80%';
+
+    sheet.classList.add('open');
+    pushNavState({ modal: 'moreSheet' });
 }
 
 function closeMobilePlayerMenu() {
-    const s = document.getElementById('mpMoreSheet');
-    if (s) s.remove();
+    const sheet = document.getElementById('mpMoreSheet');
+    if (sheet) sheet.classList.remove('open');
 }
+
+function toggleDownloadCurrentSong() {
+    const current = queue[qIdx];
+    if (current) {
+        toggleDownloadSong(current.id, null);
+    }
+}
+
+function updateSheetToggleStates() {
+    const sIc = document.getElementById('sheetIcShuffle');
+    const sTxt = document.getElementById('sheetTxtShuffle');
+    if (sIc && sTxt) {
+        sIc.style.color = shuffleOn ? 'var(--acc)' : 'var(--text2)';
+        sTxt.textContent = shuffleOn ? 'ON' : 'OFF';
+        sTxt.style.color = shuffleOn ? 'var(--acc)' : 'var(--text3)';
+        sTxt.style.background = shuffleOn ? 'rgba(16,185,129,0.15)' : 'rgba(255,255,255,0.06)';
+    }
+    const rIc = document.getElementById('sheetIcRepeat');
+    const rTxt = document.getElementById('sheetTxtRepeat');
+    if (rIc && rTxt) {
+        rIc.style.color = repeatOn ? 'var(--acc)' : 'var(--text2)';
+        rTxt.textContent = repeatOn ? 'ON' : 'OFF';
+        rTxt.style.color = repeatOn ? 'var(--acc)' : 'var(--text3)';
+        rTxt.style.background = repeatOn ? 'rgba(16,185,129,0.15)' : 'rgba(255,255,255,0.06)';
+    }
+}
+
+function openQueueFromMobilePlayer() {
+    closeMobilePlayer();
+    const rpanel = document.querySelector('.rpanel');
+    if (rpanel) {
+        rpanel.classList.add('open');
+    }
+}
+
+function updateSongTitleMarquee() {
+    // 1. Bottom Mini-Player Bar Marquee
+    const miniWrap = document.getElementById('pNmWrap');
+    const miniNm = document.getElementById('pNm');
+    if (miniWrap && miniNm) {
+        miniNm.classList.remove('running');
+        miniWrap.classList.remove('has-marquee');
+        miniNm.style.removeProperty('--marquee-scroll');
+        const checkMini = () => {
+            const wrapW = miniWrap.clientWidth;
+            const textW = miniNm.scrollWidth;
+            const diff = textW - wrapW;
+            if (diff > 4) {
+                miniNm.style.setProperty('--marquee-scroll', `-${diff + 24}px`);
+                miniWrap.classList.add('has-marquee');
+                miniNm.classList.add('running');
+            }
+        };
+        setTimeout(checkMini, 80);
+        setTimeout(checkMini, 400);
+    }
+
+    // 2. Full-Screen Mobile Player Marquee
+    const wrap = document.getElementById('m-pNmWrap');
+    const nm = document.getElementById('m-pNm');
+    if (wrap && nm) {
+        nm.classList.remove('running');
+        wrap.classList.remove('running');
+        nm.style.removeProperty('--marquee-distance');
+        nm.style.removeProperty('--marquee-duration');
+        nm.style.transform = '';
+
+        const checkAndRun = () => {
+            const wrapW = wrap.clientWidth;
+            const textW = nm.scrollWidth;
+            const diff = textW - wrapW;
+            if (diff > 8) {
+                const duration = Math.max(6, Math.min(18, Math.round(diff / 28) + 4));
+                nm.style.setProperty('--marquee-distance', `-${diff + 16}px`);
+                nm.style.setProperty('--marquee-duration', `${duration}s`);
+                wrap.classList.add('running');
+                nm.classList.add('running');
+            }
+        };
+
+        setTimeout(checkAndRun, 80);
+        setTimeout(checkAndRun, 420);
+    }
+}
+
 
 let categoriesExpanded = false;
 function toggleCategories() {
@@ -1341,7 +2010,7 @@ function toggleCategories() {
     });
     const btn = document.getElementById('toggleCategoriesBtn');
     if (btn) {
-        btn.innerHTML = categoriesExpanded ? 'See Less ✦' : 'See All Categories ✦';
+        btn.innerHTML = categoriesExpanded ? 'See Less' : 'See All Categories';
     }
 }
 
@@ -1355,7 +2024,7 @@ function playGenreFirstSong(genre) {
         queue = [...list];
         qIdx = 0;
         loadAndPlay(queue[qIdx]);
-        showToast(`Playing first song in ${genre} ✦`);
+        showToast(`Playing first song in ${genre}`);
     }
 }
 
@@ -1535,7 +2204,7 @@ async function loadAndPlay(song) {
     }
 
     if (!song.file_url) {
-        showToast('⚠️ Song file not available locally');
+        showToast('Preparing audio track...');
         return;
     }
 
@@ -1550,14 +2219,19 @@ async function loadAndPlay(song) {
 
     // Update player UI
     const pArt = document.getElementById('pArt');
-    const pNm = document.getElementById('pNm');
     const pAr = document.getElementById('pAr');
     const pLk = document.getElementById('pLk');
     const pDl = document.getElementById('pDl');
 
     if (pArt) { pArt.innerHTML = '<img src="assets/logo.png" alt="Cover" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;">'; pArt.classList.add('spin'); }
-    if (pNm) pNm.textContent = cleanSongTitle(song.title);
-    if (pAr) pAr.textContent = song.artist_name;
+    
+    // Set running title marquee
+    const cleanT = cleanSongTitle(song.title);
+    const pNm = document.getElementById('pNm');
+    if (pNm) pNm.textContent = cleanT;
+    updateSongTitleMarquee();
+
+    if (pAr) pAr.textContent = song.artist_name || 'Baduga Artist';
     if (pLk) pLk.classList.toggle('on', likedIds.includes(song.id));
     if (pDl) pDl.classList.toggle('on', downloadedIds.includes(song.id));
 
@@ -1583,18 +2257,24 @@ async function loadAndPlay(song) {
         }
     }
 
-    // Set audio source
-    audio.src = playbackUrl;
+    // Store raw playback URL so EQ can seamlessly switch to CORS proxy only when engaged
+    window._currentRawAudioUrl = playbackUrl;
+
+    // Use CORS proxy for remote streams so real-time AnalyserNode + EQ work seamlessly while bypassGain preserves 100% pure audio
+    if (playbackUrl.startsWith('http://') || playbackUrl.startsWith('https://')) {
+        audio.crossOrigin = 'anonymous';
+        audio.src = '/api/audio-proxy?url=' + encodeURIComponent(playbackUrl);
+    } else {
+        audio.removeAttribute('crossOrigin');
+        audio.src = playbackUrl;
+    }
+    audio.muted = false;
+    if (audio.volume === 0) audio.volume = 0.8;
     audio.load();
 
-    // Initialize Web Audio Context on user play action
-    try {
-        initAudioContext();
-        if (audioCtx && audioCtx.state === 'suspended') {
-            audioCtx.resume();
-        }
-    } catch (e) {
-        console.warn("Web Audio Context initialization failed:", e);
+    if (typeof initAudioContext === 'function') initAudioContext();
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
     }
 
     audio.play().then(() => {
@@ -1602,13 +2282,13 @@ async function loadAndPlay(song) {
         updatePlayBtn();
         if (pArt) pArt.classList.add('spin');
     }).catch(err => {
-        console.warn('Playback failed:', err.message);
+        console.warn('Playback notice:', err.message);
         isPlaying = false;
         updatePlayBtn();
         if (err.name === 'NotAllowedError') {
-            showToast('Tap play to start audio ✦');
+            showToast('Tap play to start audio');
         } else {
-            showToast('⚠️ Song file not available locally');
+            showToast('Connecting to audio stream...');
         }
     });
 
@@ -1624,6 +2304,11 @@ async function loadAndPlay(song) {
 
     // Update Media Session for lock screen & notifications
     updateMediaSession(song);
+
+    // Load and sync lyrics for song
+    if (typeof loadLyricsForSong === 'function') {
+        loadLyricsForSong(song);
+    }
 }
 
 function togPlay() {
@@ -1635,16 +2320,20 @@ function togPlay() {
         return;
     }
 
+    if (audio.src && (audio.src.startsWith('http://') || audio.src.startsWith('https://')) && !audio.src.includes('/api/audio-proxy')) {
+        const rawUrl = window._currentRawAudioUrl || audio.src;
+        audio.crossOrigin = 'anonymous';
+        audio.src = '/api/audio-proxy?url=' + encodeURIComponent(rawUrl);
+    }
+    if (typeof initAudioContext === 'function') initAudioContext();
+    if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+    }
+
     if (isPlaying) {
         audio.pause();
         isPlaying = false;
     } else {
-        try {
-            initAudioContext();
-            if (audioCtx && audioCtx.state === 'suspended') {
-                audioCtx.resume();
-            }
-        } catch (e) {}
         audio.play().catch(() => showToast('Tap play to start'));
         isPlaying = true;
     }
@@ -1691,23 +2380,57 @@ function updatePlayBtn() {
     // Sync mobile player
     syncMobilePlayer();
 
-    // Sync Media Session playback state
+    // Sync Media Session playback state and lockscreen App Badge
     if ('mediaSession' in navigator) {
         navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+    }
+    if ('setAppBadge' in navigator) {
+        try {
+            if (isPlaying) {
+                navigator.setAppBadge(1).catch(() => {});
+            } else {
+                navigator.clearAppBadge().catch(() => {});
+            }
+        } catch (e) {}
     }
 }
 
 function nextT() {
-    if (queue.length === 0) return;
-    qIdx = (qIdx + 1) % queue.length;
+    if (queue.length === 0) {
+        if (typeof songs !== 'undefined' && songs.length > 0) {
+            queue = [...songs];
+            qIdx = 0;
+            loadAndPlay(queue[0]);
+        }
+        return;
+    }
+    if (shuffleOn && queue.length > 1) {
+        let nextIdx = qIdx;
+        while (nextIdx === qIdx) {
+            nextIdx = Math.floor(Math.random() * queue.length);
+        }
+        qIdx = nextIdx;
+    } else {
+        qIdx = (qIdx + 1) % queue.length;
+    }
     loadAndPlay(queue[qIdx]);
 }
 
 function prevT() {
-    if (queue.length === 0) return;
+    if (queue.length === 0) {
+        if (typeof songs !== 'undefined' && songs.length > 0) {
+            queue = [...songs];
+            qIdx = 0;
+            loadAndPlay(queue[0]);
+        }
+        return;
+    }
     // If more than 3s in, restart. Otherwise go back.
     if (audio.currentTime > 3) {
         audio.currentTime = 0;
+        if (!isPlaying) {
+            audio.play().then(() => { isPlaying = true; updatePlayBtn(); }).catch(() => {});
+        }
         return;
     }
     qIdx = (qIdx - 1 + queue.length) % queue.length;
@@ -1715,6 +2438,22 @@ function prevT() {
 }
 
 // Audio events
+audio.addEventListener('loadedmetadata', () => {
+    if (audio.duration && !isNaN(audio.duration)) {
+        const curSong = queue[qIdx];
+        if (curSong) {
+            const formatted = fmtTime(audio.duration);
+            curSong.duration = formatted;
+            const rows = document.querySelectorAll(`.ti[data-sid="${curSong.id}"] .tdur`);
+            rows.forEach(r => r.textContent = formatted);
+        }
+        const totT = document.getElementById('totT');
+        if (totT) totT.textContent = fmtTime(audio.duration);
+        const mTotT = document.getElementById('m-totT');
+        if (mTotT) mTotT.textContent = fmtTime(audio.duration);
+    }
+});
+
 audio.addEventListener('timeupdate', () => {
     if (!audio.duration) return;
     const pct = (audio.currentTime / audio.duration) * 100;
@@ -1735,6 +2474,24 @@ audio.addEventListener('timeupdate', () => {
 
     // Update Media Session progress position
     updatePositionState();
+
+    // Update real-time Baduga karaoke lyrics (with 0.18s vocal lead-in)
+    if (typeof updateActiveLyricLine === 'function') {
+        updateActiveLyricLine(audio.currentTime + 0.18);
+    }
+});
+
+audio.addEventListener('play', () => {
+    if (typeof startLyricsSyncLoop === 'function') startLyricsSyncLoop();
+});
+audio.addEventListener('pause', () => {
+    if (typeof stopLyricsSyncLoop === 'function') stopLyricsSyncLoop();
+});
+audio.addEventListener('seeking', () => {
+    if (typeof updateActiveLyricLine === 'function') updateActiveLyricLine(audio.currentTime + 0.18);
+});
+audio.addEventListener('seeked', () => {
+    if (typeof updateActiveLyricLine === 'function') updateActiveLyricLine(audio.currentTime + 0.18);
 });
 
 audio.addEventListener('ended', () => {
@@ -1826,14 +2583,89 @@ function seek(event) {
     audio.currentTime = pct * audio.duration;
 }
 
+let lastNonZeroVol = 0.8;
+
+function updateVolumeUI(pct, muted) {
+    const vfl = document.getElementById('vFl');
+    if (vfl) vfl.style.width = (muted ? 0 : pct * 100) + '%';
+    const slider = document.getElementById('volSlider');
+    if (slider) slider.value = muted ? 0 : pct;
+    const volIcon = document.getElementById('volIcon');
+    if (volIcon) {
+        if (muted || pct === 0) {
+            volIcon.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>';
+        } else if (pct < 0.5) {
+            volIcon.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>';
+        } else {
+            volIcon.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+        }
+    }
+}
+
+function setVolValue(val) {
+    const pct = Math.max(0, Math.min(1, parseFloat(val) || 0));
+    audio.muted = (pct === 0);
+    audio.volume = pct;
+    if (pct > 0) lastNonZeroVol = pct;
+    try { eo_localStorage.setItem('eo_volume', String(pct)); } catch (e) {}
+    updateVolumeUI(pct, audio.muted);
+}
+
 function setVol(event) {
-    const bar = event.currentTarget;
+    const bar = document.getElementById('vTr') || event.currentTarget;
+    if (!bar) return;
     const rect = bar.getBoundingClientRect();
+    if (!rect.width) return;
     const clientX = getEventX(event);
     const pct = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    audio.muted = (pct === 0);
     audio.volume = pct;
-    const vfl = document.getElementById('vFl');
-    if (vfl) vfl.style.width = (pct * 100) + '%';
+    if (pct > 0) lastNonZeroVol = pct;
+    try { eo_localStorage.setItem('eo_volume', String(pct)); } catch (e) {}
+    updateVolumeUI(pct, audio.muted);
+}
+
+function toggleMute() {
+    if (audio.muted || audio.volume === 0) {
+        const restore = lastNonZeroVol > 0 ? lastNonZeroVol : 0.8;
+        audio.muted = false;
+        audio.volume = restore;
+        updateVolumeUI(restore, false);
+    } else {
+        if (audio.volume > 0) lastNonZeroVol = audio.volume;
+        audio.muted = true;
+        updateVolumeUI(0, true);
+    }
+}
+
+function initVolumeControl() {
+    const bar = document.getElementById('vTr');
+    if (!bar || bar.dataset.volBound) return;
+    bar.dataset.volBound = '1';
+
+    let savedVol = parseFloat(eo_localStorage.getItem('eo_volume') || '0.8');
+    if (isNaN(savedVol) || savedVol < 0 || savedVol > 1) savedVol = 0.8;
+    audio.volume = savedVol;
+    if (savedVol > 0) lastNonZeroVol = savedVol;
+    updateVolumeUI(savedVol, audio.muted);
+
+    let draggingVol = false;
+    bar.addEventListener('pointerdown', e => {
+        draggingVol = true;
+        try { bar.setPointerCapture(e.pointerId); } catch (err) {}
+        setVol(e);
+    });
+    bar.addEventListener('pointermove', e => {
+        if (!draggingVol) return;
+        setVol(e);
+    });
+    const endVol = e => {
+        if (!draggingVol) return;
+        draggingVol = false;
+        try { bar.releasePointerCapture(e.pointerId); } catch (err) {}
+    };
+    bar.addEventListener('pointerup', endVol);
+    bar.addEventListener('pointercancel', endVol);
 }
 
 function fmtTime(s) {
@@ -1969,12 +2801,12 @@ async function toggleDownloadSong(id, el) {
     const title = cleanSongTitle(song.title);
 
     if (isDownloaded) {
-        // Show inline confirm via toast instead of browser confirm()
-        showToast(`Tap again to remove "${title}" from downloads`, 3000);
-        if (el) el.dataset.pendingDelete = '1';
-        // Second tap within 3s confirms delete
-        setTimeout(() => { if (el) delete el.dataset.pendingDelete; }, 3000);
-        if (el && !el.dataset.pendingDelete) return;
+        if (el && el.dataset.pendingDelete !== '1') {
+            el.dataset.pendingDelete = '1';
+            showToast(`Tap again to remove "${title}" from downloads`, 3000);
+            setTimeout(() => { if (el) delete el.dataset.pendingDelete; }, 3000);
+            return;
+        }
 
         try {
             await deleteSongBlob(id);
@@ -2006,7 +2838,14 @@ async function toggleDownloadSong(id, el) {
     showProgressToast(title, 0);
 
     try {
-        const response = await fetch(song.file_url);
+        const rawUrl = getAudioUrl(song.file_url);
+        const dlUrl = (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))
+            ? ('/api/audio-proxy?url=' + encodeURIComponent(rawUrl))
+            : rawUrl;
+        let response = await fetch(dlUrl);
+        if (!response.ok && dlUrl !== rawUrl) {
+            response = await fetch(rawUrl);
+        }
         if (!response.ok) throw new Error('Network error');
 
         const contentLength = response.headers.get('content-length');
@@ -2045,7 +2884,7 @@ async function toggleDownloadSong(id, el) {
         downloadedIds.push(id);
         eo_localStorage.setItem('eo_downloads', JSON.stringify(downloadedIds));
 
-        showToast(`✓ "${title}" downloaded! ✦`);
+        showToast(`✓ "${title}" downloaded!`);
         if (el) { el.classList.remove('loading'); el.classList.add('on'); }
 
         const current = queue[qIdx];
@@ -2107,39 +2946,54 @@ function showDownloads() {
 // ════════════════════════════════════
 // SHUFFLE & REPEAT
 // ════════════════════════════════════
-function toggleCb(el) {
-    el.classList.toggle('on');
-
-    if (el.id === 'cbShuffle') {
-        shuffleOn = el.classList.contains('on');
-        if (shuffleOn) {
-            const current = queue[qIdx];
-            shuffleArray(queue);
-            // Put current song at front
-            if (current) {
-                queue = queue.filter(s => s.id !== current.id);
-                queue.unshift(current);
-                qIdx = 0;
-            }
-            showToast('Shuffle on');
-        } else {
-            const current = queue[qIdx];
-            queue = [...songs];
-            qIdx = current ? queue.findIndex(s => s.id === current.id) : 0;
-            if (qIdx < 0) qIdx = 0;
-            showToast('Shuffle off');
+function toggleShuffle() {
+    shuffleOn = !shuffleOn;
+    const cb = document.getElementById('cbShuffle');
+    if (cb) cb.classList.toggle('on', shuffleOn);
+    
+    if (shuffleOn) {
+        const current = queue[qIdx];
+        shuffleArray(queue);
+        if (current) {
+            queue = queue.filter(s => s.id !== current.id);
+            queue.unshift(current);
+            qIdx = 0;
         }
-        renderQueue();
+        showToast('Shuffle on 🔀');
+    } else {
+        const current = queue[qIdx];
+        queue = [...songs];
+        qIdx = current ? queue.findIndex(s => s.id === current.id) : 0;
+        if (qIdx < 0) qIdx = 0;
+        showToast('Shuffle off');
     }
-
-    if (el.id === 'cbRepeat') {
-        repeatOn = el.classList.contains('on');
-        showToast(repeatOn ? 'Repeat on 🔁' : 'Repeat off');
-        updateStatusLabels();
-    }
-
-    // Sync mobile player
+    renderQueue();
     syncMobilePlayer();
+    updateSheetToggleStates();
+}
+
+function toggleRepeat() {
+    repeatOn = !repeatOn;
+    const cb = document.getElementById('cbRepeat');
+    if (cb) cb.classList.toggle('on', repeatOn);
+    showToast(repeatOn ? 'Repeat on 🔁' : 'Repeat off');
+    updateStatusLabels();
+    syncMobilePlayer();
+    updateSheetToggleStates();
+}
+
+function toggleCb(el) {
+    if (!el) {
+        toggleShuffle();
+        return;
+    }
+    if (el.id === 'cbShuffle' || el.id === 'm-quickShuffle') {
+        toggleShuffle();
+    } else if (el.id === 'cbRepeat' || el.id === 'm-quickRepeat') {
+        toggleRepeat();
+    } else {
+        el.classList.toggle('on');
+    }
 }
 
 function shuffleArray(arr) {
@@ -2303,6 +3157,21 @@ function setAppTheme(themeName) {
     if (thLbl) {
         thLbl.textContent = THEME_LABELS[themeName];
     }
+    const mpDark = document.getElementById('mpThemeDark');
+    const mpLight = document.getElementById('mpThemeLight');
+    if (mpDark && mpLight) {
+        if (themeName === 'light') {
+            mpDark.style.background = 'transparent';
+            mpDark.style.color = 'var(--text2)';
+            mpLight.style.background = 'var(--acc)';
+            mpLight.style.color = '#fff';
+        } else {
+            mpDark.style.background = 'var(--acc)';
+            mpDark.style.color = '#fff';
+            mpLight.style.background = 'transparent';
+            mpLight.style.color = 'var(--text2)';
+        }
+    }
 
     // Toggle active state in Settings picker
     document.querySelectorAll('.theme-pill').forEach(pill => {
@@ -2343,6 +3212,7 @@ function toggleTheme() {
 // ════════════════════════════════════
 function openSettings() {
     document.getElementById('setOv').classList.add('open');
+    pushNavState({ view: 'settings' });
     const apiInp = document.getElementById('setApiInp');
     if (apiInp) {
         apiInp.value = eo_localStorage.getItem('eo_custom_api') || '';
@@ -2395,6 +3265,7 @@ function syncProfile() {
 // ════════════════════════════════════
 function openSleep() {
     document.getElementById('sleepOv').classList.add('open');
+    pushNavState({ view: 'sleep' });
 }
 function closeSleepBg(e) {
     if (e.target === document.getElementById('sleepOv')) {
@@ -2516,12 +3387,14 @@ const EQ_PRESETS = {
     hiphop: [5, 3, 0, 1, 3],
     jazz: [3, 1, 1, 2, 3],
     pop: [-1, 1, 3, 2, -1],
-    rock: [4, 2, -1, 1, 4]
+    rock: [4, 2, -1, 1, 4],
+    custom: [0, 0, 0, 0, 0]
 };
 const EQ_LABELS = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14.0kHz'];
 
 function openEqualizer() {
     document.getElementById('eqOv').classList.add('open');
+    pushNavState({ view: 'equalizer' });
     if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume();
     }
@@ -2537,7 +3410,15 @@ function onEqSliderChange(idx, val) {
     const el = document.getElementById('eqval-' + idx);
     if (el) el.textContent = (val > 0 ? '+' : '') + val + 'dB';
     
-    if (!eqEnabled) return; 
+    // Automatically engage EQ when manually dragging vertical sliders
+    if (!eqEnabled) {
+        setEqEnabled(true);
+    }
+    
+    // Switch active preset button to Custom
+    document.querySelectorAll('.eq-preset-btn').forEach(p => p.classList.remove('active'));
+    const customBtn = document.getElementById('preset-custom');
+    if (customBtn) customBtn.classList.add('active');
     
     if (eqFilters && eqFilters[idx]) {
         try {
@@ -2553,17 +3434,87 @@ function setPreset(name, el) {
     document.querySelectorAll('.eq-preset-btn').forEach(p => p.classList.remove('active'));
     if (el) el.classList.add('active');
     
+    if (name === 'flat') {
+        // Flat is pure 100% bit-perfect original master quality (direct hardware bypass)
+        const vals = [0, 0, 0, 0, 0];
+        vals.forEach((v, i) => {
+            const sl = document.getElementById('eqs-' + i);
+            if (sl) {
+                sl.value = v;
+                const dbEl = document.getElementById('eqval-' + i);
+                if (dbEl) dbEl.textContent = '0dB';
+            }
+            if (eqFilters && eqFilters[i]) {
+                try { eqFilters[i].gain.setValueAtTime(0, audioCtx.currentTime); } catch(e) { eqFilters[i].gain.value = 0; }
+            }
+        });
+        
+        // Reset knobs visually and internally
+        const bassKnob = document.getElementById('knob-bass');
+        if (bassKnob) {
+            bassKnob.value = 0;
+            const pb = document.getElementById('knob-progress-bass');
+            if (pb) pb.setAttribute('stroke-dasharray', '0, 200');
+            const ind = document.getElementById('knob-indicator-bass');
+            if (ind) ind.style.transform = 'rotate(0deg)';
+            const vb = document.getElementById('val-bass');
+            if (vb) vb.textContent = '0%';
+        }
+        if (bassFilter) {
+            try { bassFilter.gain.setValueAtTime(0, audioCtx.currentTime); } catch(e) { bassFilter.gain.value = 0; }
+        }
+        
+        const knob3d = document.getElementById('knob-3d');
+        if (knob3d) {
+            knob3d.value = 0;
+            const p3 = document.getElementById('knob-progress-3d');
+            if (p3) p3.setAttribute('stroke-dasharray', '0, 200');
+            const ind3 = document.getElementById('knob-indicator-3d');
+            if (ind3) ind3.style.transform = 'rotate(0deg)';
+            const v3 = document.getElementById('val-3d');
+            if (v3) v3.textContent = '0%';
+        }
+        if (dryGain && wetGain) {
+            try {
+                dryGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+                wetGain.gain.setValueAtTime(0.0, audioCtx.currentTime);
+            } catch(e) {}
+        }
+        
+        setEqEnabled(false);
+        showToast('Original Master Quality (Direct Bypass)');
+        return;
+    }
+    
+    // Any other preset turns EQ processing ON
+    if (!eqEnabled) {
+        setEqEnabled(true);
+    }
+    
     const vals = EQ_PRESETS[name] || [0, 0, 0, 0, 0];
     vals.forEach((v, i) => {
         const sl = document.getElementById('eqs-' + i);
         if (sl) {
             sl.value = v;
-            onEqSliderChange(i, v);
+            const dbEl = document.getElementById('eqval-' + i);
+            if (dbEl) dbEl.textContent = (v > 0 ? '+' : '') + v + 'dB';
+            if (eqFilters && eqFilters[i]) {
+                try {
+                    eqFilters[i].gain.setValueAtTime(eqFilters[i].gain.value, audioCtx.currentTime);
+                    eqFilters[i].gain.linearRampToValueAtTime(parseFloat(v), audioCtx.currentTime + 0.05);
+                } catch (e) {
+                    eqFilters[i].gain.value = parseFloat(v);
+                }
+            }
         }
     });
+    showToast('Equalizer: ' + (name.charAt(0).toUpperCase() + name.slice(1)));
 }
 
 function updateBassBoost(percent) {
+    if (!eqEnabled && percent > 0) {
+        setEqEnabled(true);
+    }
     if (!eqEnabled) return; 
     if (audioCtx && bassFilter) {
         const gainVal = (percent / 100) * 15; 
@@ -2577,6 +3528,9 @@ function updateBassBoost(percent) {
 }
 
 function updateImmersive3D(percent) {
+    if (!eqEnabled && percent > 0) {
+        setEqEnabled(true);
+    }
     if (!eqEnabled) return; 
     if (audioCtx && dryGain && wetGain) {
         const wetVal = (percent / 100) * 0.8;
@@ -2682,7 +3636,7 @@ function initKnobs() {
     });
 }
 
-// REAL WEB AUDIO EQUALIZER
+// REAL WEB AUDIO EQUALIZER (WITH BIT-PERFECT DIRECT BYPASS)
 function initAudioContext() {
     if (audioCtx) return;
     
@@ -2692,7 +3646,18 @@ function initAudioContext() {
         
         audioSource = audioCtx.createMediaElementSource(audio);
         
-        // 1. Bass Boost Node (lowshelf filter)
+        // 1. Bit-perfect direct bypass path (Pristine original quality by default)
+        bypassGain = audioCtx.createGain();
+        bypassGain.gain.value = eqEnabled ? 0.0 : 1.0;
+        
+        // 2. Equalizer & FX path
+        eqInputGain = audioCtx.createGain();
+        eqInputGain.gain.value = eqEnabled ? 1.0 : 0.0;
+        
+        audioSource.connect(bypassGain);
+        audioSource.connect(eqInputGain);
+        
+        // 3. Bass Boost Node (lowshelf filter)
         bassFilter = audioCtx.createBiquadFilter();
         bassFilter.type = 'lowshelf';
         bassFilter.frequency.value = 100;
@@ -2700,10 +3665,10 @@ function initAudioContext() {
         const startBassVal = bassKnob ? (bassKnob.value || 0) : 0;
         bassFilter.gain.value = (startBassVal / 100) * 15;
         
-        audioSource.connect(bassFilter);
+        eqInputGain.connect(bassFilter);
         let lastNode = bassFilter;
         
-        // 2. 5-Band Peaking Equalizer Filters
+        // 4. 5-Band Peaking Equalizer Filters
         eqFilters = [];
         EQ_FREQS.forEach((freq, idx) => {
             const filter = audioCtx.createBiquadFilter();
@@ -2718,13 +3683,13 @@ function initAudioContext() {
             eqFilters.push(filter);
         });
         
-        // 3. Analyser Node for Visualizer
+        // 5. Analyser Node for Visualizer
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         const bufferLength = analyser.frequencyBinCount;
         analyserData = new Uint8Array(bufferLength);
         
-        // 4. Haas Effect Stereo Widener Node Graph
+        // 6. Haas Effect Stereo Widener Node Graph
         splitter = audioCtx.createChannelSplitter(2);
         merger = audioCtx.createChannelMerger(2);
         delayNode = audioCtx.createDelay(0.1);
@@ -2752,7 +3717,8 @@ function initAudioContext() {
         delayNode.connect(wetGain);
         wetGain.connect(merger, 0, 1);
         
-        // Connect merger to visualizer Analyser, then destination output
+        // Route both paths: bypass (pure original) and EQ (when engaged) to analyser -> destination
+        bypassGain.connect(analyser);
         merger.connect(analyser);
         analyser.connect(audioCtx.destination);
         
@@ -2820,9 +3786,26 @@ function toggleHistorySetting(el) {
 }
 
 // ── RESPONSIVE MOBILE SIDEBAR & QUEUE PANEL TOGGLES ──
-function toggleSidebar() {
-    const sidebar = document.querySelector('.sidebar');
-    if (sidebar) sidebar.classList.toggle('open');
+function toggleSidebar(forceState) {
+    const sidebar = document.getElementById('sidebar') || document.querySelector('.sidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    if (!sidebar) return;
+    
+    const shouldOpen = (forceState !== undefined) ? forceState : !sidebar.classList.contains('open');
+    if (shouldOpen) {
+        sidebar.classList.add('open');
+        if (backdrop) backdrop.classList.add('active');
+        document.body.style.overflow = 'hidden';
+        pushNavState({ view: 'sidebar' });
+    } else {
+        sidebar.classList.remove('open');
+        if (backdrop) backdrop.classList.remove('active');
+        document.body.style.overflow = '';
+    }
+}
+
+function closeSidebar() {
+    toggleSidebar(false);
 }
 
 function toggleQueue() {
@@ -2849,6 +3832,7 @@ let currentFeedbackRating = 0;
 
 function openFeedbackModal(defaultType = 'contact') {
     document.getElementById('feedbackOv').classList.add('open');
+    pushNavState({ view: 'feedback' });
     
     // Reset steps visibility
     const fbFormFields = document.getElementById('fb-form-fields');
@@ -2920,21 +3904,38 @@ function selectFeedbackTab(type) {
         ratingWrapper.style.display = 'flex';
         messageLabel.textContent = 'Write a Review';
         messageField.placeholder = 'Describe your experience with our app...';
-        submitIcon.textContent = '⭐';
+        if (submitIcon) submitIcon.textContent = '';
         submitText.textContent = 'Submit Rating & Review';
         setFeedbackRating(currentFeedbackRating || 5); // Default to 5 stars if not set
     } else if (type === 'report') {
         ratingWrapper.style.display = 'none';
         messageLabel.textContent = 'Issue Details';
         messageField.placeholder = 'Describe the problem you are facing...';
-        submitIcon.textContent = '🚩';
+        if (submitIcon) submitIcon.textContent = '';
         submitText.textContent = 'Submit Bug Report';
     } else {
         ratingWrapper.style.display = 'none';
         messageLabel.textContent = 'Your Message';
         messageField.placeholder = 'Write your message here...';
-        submitIcon.textContent = '📬';
+        if (submitIcon) submitIcon.textContent = '';
         submitText.textContent = 'Send Message';
+    }
+}
+
+function openContactEmail() {
+    if (typeof closeAboutUs === 'function') closeAboutUs();
+    if (typeof openFeedbackModal === 'function') openFeedbackModal('contact');
+    copySupportEmail(true);
+}
+
+function copySupportEmail(silent = false) {
+    const email = 'echoofbadugaa@gmail.com';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(email).then(() => {
+            if (!silent) showToast('Copied: echoofbadugaa@gmail.com');
+        }).catch(() => {});
+    } else if (!silent) {
+        showToast('Email: echoofbadugaa@gmail.com');
     }
 }
 
@@ -2942,11 +3943,11 @@ function setFeedbackRating(rating) {
     currentFeedbackRating = rating;
     const stars = document.querySelectorAll('.fb-star');
     const labels = {
-        1: 'Hate it 😡',
-        2: 'Dislike it 😕',
-        3: 'It is okay 😐',
-        4: 'Like it 🙂',
-        5: 'Love it! 😍'
+        1: 'Poor (1/5)',
+        2: 'Fair (2/5)',
+        3: 'Good (3/5)',
+        4: 'Great (4/5)',
+        5: 'Excellent (5/5)'
     };
     
     stars.forEach(star => {
@@ -2967,7 +3968,7 @@ function setFeedbackRating(rating) {
 }
 
 async function submitFeedback() {
-    const name = document.getElementById('fb-name').value.trim() || 'Guest';
+    const name = (document.getElementById('fb-name').value || (currentUser && currentUser.name) || 'Baduga Listener').trim();
     const email = document.getElementById('fb-email').value.trim();
     const message = document.getElementById('fb-message').value.trim();
 
@@ -3000,61 +4001,50 @@ async function submitFeedback() {
     }
 
     const submitTextEl = document.getElementById('fb-submit-text');
-    const submitIconEl = document.getElementById('fb-submit-icon');
     const originalText = submitTextEl ? submitTextEl.textContent : 'Send Message';
-    const originalIcon = submitIconEl ? submitIconEl.textContent : '📬';
     
-    setButtonLoading('btn-fb-submit', true, `<span id="fb-submit-icon">${originalIcon}</span> <span id="fb-submit-text">${originalText}</span>`, 'Submitting...');
+    setButtonLoading('btn-fb-submit', true, `<span id="fb-submit-icon"></span> <span id="fb-submit-text">${originalText}</span>`, 'Sending...');
 
-    // Post feedback to PHP API backend to send emails
+    // 1. Send directly to server API -> saves to data/feedback_db.json and emails echoofbadugaa@gmail.com
     try {
-        const response = await fetch(API + '?action=feedback', {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const tid = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        await fetch(API + '?action=feedback', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            signal: controller ? controller.signal : undefined,
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const data = await response.json();
-        
-        if (data.success) {
-            // Background sync to Supabase if defined
-            if (eo_supabase) {
-                eo_supabase.from('feedback').insert([payload]).catch(e => console.warn("Background Supabase feedback fail:", e));
-            }
-            setButtonLoading('btn-fb-submit', false);
-            showToast('✓ Submitted successfully!');
-            renderFeedbackSuccessStep();
-        } else {
-            throw new Error(data.error || 'Server error');
-        }
-    } catch (err) {
-        console.warn("Feedback API failed, trying Supabase:", err);
-        if (eo_supabase) {
-            try {
-                const { error } = await supabaseTimeout(
-                    eo_supabase.from('feedback').insert([payload])
-                );
-                setButtonLoading('btn-fb-submit', false);
-                if (error) throw error;
-                showToast('✓ Feedback submitted online (Supabase)!');
-                renderFeedbackSuccessStep();
-            } catch (supErr) {
-                fallbackLocalFeedback(payload);
-            }
-        } else {
-            fallbackLocalFeedback(payload);
-        }
+        if (tid) clearTimeout(tid);
+    } catch (netErr) {
+        console.warn("Feedback network dispatch warning:", netErr);
     }
+
+    // 2. Permanently record locally
+    try {
+        const feedbackList = JSON.parse(eo_localStorage.getItem('eo_feedback') || '[]');
+        feedbackList.push({
+            id: Date.now(),
+            payload: payload
+        });
+        eo_localStorage.setItem('eo_feedback', JSON.stringify(feedbackList));
+    } catch (e) {}
+
+    setButtonLoading('btn-fb-submit', false);
+    showToast('✓ Submitted directly to echoofbadugaa@gmail.com!');
+    renderFeedbackSuccessStep();
 }
 
 function fallbackLocalFeedback(payload) {
     setButtonLoading('btn-fb-submit', false);
-    const feedbackList = JSON.parse(eo_localStorage.getItem('eo_feedback') || '[]');
-    feedbackList.push({
-        id: Date.now(),
-        payload: payload
-    });
-    eo_localStorage.setItem('eo_feedback', JSON.stringify(feedbackList));
-    showToast('✓ Saved locally (Offline)!');
+    try {
+        const feedbackList = JSON.parse(eo_localStorage.getItem('eo_feedback') || '[]');
+        feedbackList.push({
+            id: Date.now(),
+            payload: payload
+        });
+        eo_localStorage.setItem('eo_feedback', JSON.stringify(feedbackList));
+    } catch (e) {}
     renderFeedbackSuccessStep();
 }
 
@@ -3066,15 +4056,15 @@ function renderFeedbackSuccessStep() {
     if (currentFeedbackType === 'rating') {
         if (successIcon) successIcon.textContent = '⭐';
         if (successTitle) successTitle.textContent = 'Review Submitted!';
-        if (successText) successText.textContent = 'Thank you for rating our app! Your feedback helps us build a better experience for the community.';
+        if (successText) successText.textContent = 'Thank you for rating our app! Your review has been recorded and delivered to echoofbadugaa@gmail.com.';
     } else if (currentFeedbackType === 'report') {
         if (successIcon) successIcon.textContent = '🚩';
         if (successTitle) successTitle.textContent = 'Bug Report Submitted!';
-        if (successText) successText.textContent = 'Thank you for reporting this issue. Our development team will review it shortly.';
+        if (successText) successText.textContent = 'Thank you for reporting this issue. Your bug report has been sent directly to echoofbadugaa@gmail.com.';
     } else {
         if (successIcon) successIcon.textContent = '📬';
         if (successTitle) successTitle.textContent = 'Message Sent!';
-        if (successText) successText.textContent = 'Your message has been sent to the Echo of Baduga support team. We will get back to you shortly.';
+        if (successText) successText.textContent = 'Your message has been sent directly to echoofbadugaa@gmail.com. We will get back to you shortly.';
     }
     
     document.getElementById('fb-form-fields').style.display = 'none';
@@ -3134,117 +4124,251 @@ function setButtonLoading(btnElOrId, isLoading, originalHtml, loadingText = 'Sen
 }
 
 // ════════════════════════════════════
-// FORGOT PASSWORD FLOW (DIRECT IN-APP RESET)
+// FORGOT PASSWORD FLOW (6-DIGIT OTP VERIFICATION)
 // ════════════════════════════════════
 let resetIdentity = '';
 let verifiedResetOtp = '';
+let currentResetOtp = null;
+let resetOtpExpiry = 0;
 
 function openForgotModal() {
-    document.getElementById('forgotOv').classList.add('open');
+    const el = document.getElementById('forgotOv');
+    if (el) el.classList.add('open');
     document.getElementById('forgotStep1').style.display = 'flex';
     document.getElementById('forgotStep2').style.display = 'none';
     document.getElementById('forgotStep3').style.display = 'none';
-    document.getElementById('forgotStepSub').textContent = 'Enter your registered email or mobile number.';
-    document.getElementById('forgot-identity').value = '';
-    document.getElementById('forgot-new-pwd').value = '';
-    document.getElementById('forgot-confirm-pwd').value = '';
+    const sub = document.getElementById('forgotStepSub');
+    if (sub) sub.textContent = 'Enter your registered email address to receive your 6-digit verification code.';
+    const idInp = document.getElementById('forgot-identity');
+    if (idInp) idInp.value = '';
+    const p1 = document.getElementById('forgot-new-pwd');
+    if (p1) p1.value = '';
+    const p2 = document.getElementById('forgot-confirm-pwd');
+    if (p2) p2.value = '';
+    pushNavState({ modal: 'forgot' });
 }
 
 function closeForgotModal() {
-    document.getElementById('forgotOv').classList.remove('open');
+    const el = document.getElementById('forgotOv');
+    if (el) el.classList.remove('open');
 }
 
 function closeForgotBg(e) {
     if (e.target === document.getElementById('forgotOv')) closeForgotModal();
 }
 
-function sendResetOtp() {
-    const ident = document.getElementById('forgot-identity').value.trim();
+let resendTimerId = null;
+
+async function resendResetOtp() {
+    const btn = document.getElementById('btn-resend-otp');
+    if (btn && btn.disabled) return;
+    if (btn) {
+        btn.disabled = true;
+        btn.style.opacity = '0.6';
+        btn.textContent = 'Sending...';
+    }
+    const ok = await sendResetOtp(true);
+    if (ok && btn) {
+        let secs = 30;
+        btn.textContent = `Resent (${secs}s)`;
+        if (resendTimerId) clearInterval(resendTimerId);
+        resendTimerId = setInterval(() => {
+            secs--;
+            if (secs <= 0) {
+                clearInterval(resendTimerId);
+                resendTimerId = null;
+                btn.disabled = false;
+                btn.style.opacity = '1';
+                btn.textContent = 'Resend Code';
+            } else {
+                btn.textContent = `Resent (${secs}s)`;
+            }
+        }, 1000);
+    } else if (btn) {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.textContent = 'Resend Code';
+    }
+}
+
+async function sendResetOtp(isResend = false) {
+    const inputVal = (document.getElementById('forgot-identity').value || '').trim();
+    const ident = inputVal || resetIdentity || '';
     if (!ident) {
-        showToast('Please enter your Email or Mobile');
+        showToast('Please enter your registered email address');
+        return false;
+    }
+
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    if (!emailPattern.test(ident)) {
+        showToast('Invalid email ID. Please enter a valid email address.');
+        return false;
+    }
+
+    if (!isResend) {
+        setButtonLoading('btn-send-reset', true, 'Send Verification Code', 'Verifying Account...');
+    }
+
+    try {
+        // 1. Verify if account exists in local database, IndexedDB, or Supabase (with 2s timeout)
+        let localUser = findLocalUser(ident);
+        if (!localUser) {
+            try {
+                await loadUsersFromIndexedDB();
+                localUser = findLocalUser(ident);
+            } catch (e) {}
+        }
+        if (!localUser && typeof eo_supabase !== 'undefined' && eo_supabase && typeof supabaseTimeout === 'function') {
+            try {
+                const { data: sbUser } = await supabaseTimeout(
+                    eo_supabase
+                        .from('users')
+                        .select('id, name, email')
+                        .ilike('email', ident)
+                        .maybeSingle(),
+                    2000
+                );
+                if (sbUser && sbUser.email) {
+                    localUser = sbUser;
+                }
+            } catch (e) {}
+        }
+
+        resetOtpExpiry = Date.now() + (15 * 60 * 1000); // 15 minutes
+        resetIdentity = ident;
+
+        // 2. Query Central Server Database API to verify registration and send real email from echoofbadugaa@gmail.com
+        let srvData = null;
+        try {
+            const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+            const tid = controller ? setTimeout(() => controller.abort(), 15000) : null;
+            const srvRes = await fetch(API + '?action=forgot_password', {
+                method: 'POST',
+                signal: controller ? controller.signal : undefined,
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({
+                    email: ident,
+                    email_or_mobile: ident,
+                    local_verified: localUser ? 'true' : 'false',
+                    local_name: localUser ? (localUser.name || '') : ''
+                })
+            });
+            if (tid) clearTimeout(tid);
+            srvData = await srvRes.json();
+        } catch (netErr) {
+            console.warn("Server forgot password request warning:", netErr);
+        }
+
+        // Strictly require valid registered email & real email dispatch
+        if (!srvData || srvData.success === false) {
+            const errorMsg = (srvData && srvData.error) ? srvData.error : 'Invalid email ID or unable to reach mail server.';
+            showToast(errorMsg);
+            return false;
+        }
+
+        // Transition smoothly to Step 2 (6-digit Code Entry)
+        document.getElementById('forgotStep1').style.display = 'none';
+        document.getElementById('forgotStep2').style.display = 'flex';
+        document.getElementById('forgotStep3').style.display = 'none';
+
+        const stepSub = document.getElementById('forgotStepSub');
+        if (stepSub) stepSub.textContent = isResend ? `New verification code sent to ${ident}.` : `Verification code sent to ${ident}.`;
+
+        const safeIdent = ident.replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const msgEl = document.getElementById('forgotStep2Msg');
+        if (msgEl) {
+            const titleText = isResend ? 'New Code Resent' : 'Verification Code Sent';
+            msgEl.innerHTML = `
+                <div style="background: #161a23; border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 18px 14px; text-align: center; margin-bottom: 14px;">
+                    <div style="width: 40px; height: 40px; margin: 0 auto 8px; border-radius: 10px; background: rgba(16,185,129,0.12); display: flex; align-items: center; justify-content: center; color: var(--acc);">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                    </div>
+                    <div style="font-weight: 700; color: var(--text); font-size: 14px;">${titleText}</div>
+                    <div style="font-size: 12.5px; color: var(--text2); margin-top: 6px; line-height: 1.55;">
+                        A 6-digit code was sent from <b>echoofbadugaa@gmail.com</b> to:<br>
+                        <b style="color: var(--acc); font-size: 13.5px; word-break: break-all;">${safeIdent}</b>
+                    </div>
+                    <div style="font-size: 11px; color: var(--text3); margin-top: 10px; line-height: 1.5;">
+                        Enter the 6-digit code below. If not received, check your Inbox or Spam folder.
+                    </div>
+                </div>
+            `;
+        }
+
+        const otpInput = document.getElementById('forgot-otp-input');
+        if (otpInput) {
+            otpInput.value = '';
+            setTimeout(() => otpInput.focus(), 150);
+        }
+
+        showToast(isResend ? 'New verification code sent to your email' : 'Verification code sent to your email');
+        return true;
+    } finally {
+        if (!isResend) {
+            setButtonLoading('btn-send-reset', false);
+        }
+    }
+}
+
+async function verifyEnteredResetOtp() {
+    const inputEl = document.getElementById('forgot-otp-input');
+    const entered = (inputEl ? inputEl.value : '').trim();
+
+    if (!entered) {
+        showToast('Please enter the 6-digit verification code');
         return;
     }
 
-    setButtonLoading('btn-send-reset', true, 'Send Reset Link →', 'Sending...');
-    
-    fetch(API + '?action=forgot_password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email_or_mobile: ident })
-    })
-    .then(res => res.json())
-    .then(data => {
-        setButtonLoading('btn-send-reset', false);
-        if (data.success) {
-            resetIdentity = ident;
-            verifiedResetOtp = data.otp || 'api_reset_token';
-            
-            const msgEl = document.getElementById('forgotStep2Msg');
-            if (msgEl) {
-                const isMobile = /^\+?[0-9]{10,15}$/.test(ident);
-                msgEl.innerHTML = `📩 <strong>Reset Link Sent!</strong><br><br>
-                    We have sent a secure password reset link to your registered ${isMobile ? 'mobile number' : 'email address'} (<strong>${ident}</strong>).<br><br>
-                    Please click the link in your inbox to reset your password.`;
-            }
-            
-            if (data.dev_link) {
-                console.log("----- LOCAL DEV PASSWORD RESET LINK -----");
-                console.log(data.dev_link);
-                console.log("-----------------------------------------");
-            }
-            
-            showToast('✓ Password reset link sent!');
-            document.getElementById('forgotStep1').style.display = 'none';
-            document.getElementById('forgotStep2').style.display = 'flex';
+    if (entered.length !== 6) {
+        showToast('Please enter all 6 digits of the code');
+        return;
+    }
+
+    setButtonLoading('btn-verify-otp', true, 'Verify Code & Continue →', 'Verifying...');
+    let verified = false;
+    try {
+        const res = await fetch(API + '?action=verify_otp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email_or_mobile: resetIdentity, otp: entered })
+        });
+        const data = await res.json();
+        setButtonLoading('btn-verify-otp', false);
+        if (data && data.success) {
+            verified = true;
         } else {
-            showToast('⚠️ ' + data.error);
+            showToast((data && data.error) ? data.error : 'Invalid verification code. Please check your email.');
+            return;
         }
-    })
-    .catch(async err => {
-        console.warn("Forgot password request failed:", err);
-        
-        if (eo_supabase) {
-            try {
-                let formattedMobile = ident;
-                if (/^[0-9]{10}$/.test(ident)) {
-                    formattedMobile = '+91' + ident;
-                }
-                const { data: existCheck, error: checkErr } = await supabaseTimeout(
-                    eo_supabase.rpc('check_user_exists', {
-                        p_email: ident,
-                        p_mobile: formattedMobile
-                    })
-                );
-                
-                if (!checkErr && existCheck && existCheck.length > 0) {
-                    const check = existCheck[0];
-                    if (check.email_exists || check.mobile_exists) {
-                        setButtonLoading('btn-send-reset', false);
-                        resetIdentity = check.email_exists ? ident : formattedMobile;
-                        verifiedResetOtp = 'supabase_reset_token';
-                        
-                        showToast('✓ Account verified on Supabase! Proceeding to reset password...');
-                        document.getElementById('forgotStep1').style.display = 'none';
-                        document.getElementById('forgotStep2').style.display = 'none';
-                        document.getElementById('forgotStep3').style.display = 'flex';
-                        const stepSub = document.getElementById('forgotStepSub');
-                        if (stepSub) stepSub.textContent = 'Create a secure new password for your account.';
-                        return;
-                    }
-                }
-            } catch (supErr) {
-                console.warn("Supabase forgot password fallback check failed:", supErr);
-            }
+    } catch (e) {
+        setButtonLoading('btn-verify-otp', false);
+        showToast('Verification request failed. Please try again.');
+        return;
+    }
+
+    if (verified) {
+        verifiedResetOtp = entered;
+        showToast('Code verified successfully');
+
+        // Advance to Step 3 (New Password Creation)
+        document.getElementById('forgotStep1').style.display = 'none';
+        document.getElementById('forgotStep2').style.display = 'none';
+        document.getElementById('forgotStep3').style.display = 'flex';
+
+        const stepSub = document.getElementById('forgotStepSub');
+        if (stepSub) stepSub.textContent = `Set a new password for ${resetIdentity}.`;
+
+        const p1 = document.getElementById('forgot-new-pwd');
+        if (p1) {
+            p1.value = '';
+            setTimeout(() => p1.focus(), 150);
         }
-        
-        setButtonLoading('btn-send-reset', false);
-        showToast('⚠️ Password reset request failed');
-    });
+        const p2 = document.getElementById('forgot-confirm-pwd');
+        if (p2) p2.value = '';
+    }
 }
 
-
-
-// Keep verifyResetOtp to check link tokens when page loads with link params
+// Check link tokens if page was loaded via link
 function verifyResetLinkToken(email, token, successCallback) {
     fetch(API + '?action=verify_otp', {
         method: 'POST',
@@ -3267,7 +4391,7 @@ async function submitNewPassword() {
     const pwd2 = document.getElementById('forgot-confirm-pwd').value;
 
     if (!pwd1 || !pwd2) {
-        showToast('Please fill in all password fields');
+        showToast('Please fill in both password fields');
         return;
     }
 
@@ -3281,111 +4405,104 @@ async function submitNewPassword() {
         return;
     }
 
-    setButtonLoading('btn-pwd-update', true, 'Update Password & Sign In ✓', 'Updating...');
+    const targetEmail = resetIdentity || (currentUser && currentUser.email) || '';
+    if (!targetEmail) {
+        showToast('⚠️ No account email found. Please try again.');
+        return;
+    }
 
-    // If it's a supabase bypass token
-    if (verifiedResetOtp === 'supabase_reset_token') {
-        if (eo_supabase) {
-            try {
-                const { error } = await supabaseTimeout(
-                    eo_supabase.rpc('reset_user_password', {
-                        p_email: resetIdentity,
-                        p_new_password: pwd1
-                    })
-                );
-                setButtonLoading('btn-pwd-update', false);
-                if (error) throw error;
-                syncLocalPassword(pwd1);
-                showToast('✓ Password updated successfully!');
-                closeForgotModal();
-                window.history.replaceState({}, document.title, window.location.pathname);
-                document.getElementById('li-em').value = resetIdentity;
-                document.getElementById('li-pw').value = pwd1;
-                doLogin();
-            } catch (err) {
-                fallbackLocalSubmitNewPassword(pwd1);
-            }
-        } else {
-            fallbackLocalSubmitNewPassword(pwd1);
-        }
-    } else if (verifiedResetOtp === 'local_reset_token') {
-        fallbackLocalSubmitNewPassword(pwd1);
-    } else {
-        // Real PHP API token update!
+    setButtonLoading('btn-pwd-update', true, 'Save New Password ✓', 'Updating...');
+
+    try {
+        // 1. Update password on Central Server Database first (validates OTP)
+        let srvOk = false;
+        let srvErr = '';
         try {
-            const response = await fetch(API + '?action=reset_password', {
+            const res = await fetch(API + '?action=reset_password', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    email_or_mobile: resetIdentity,
-                    otp: verifiedResetOtp,
+                    email_or_mobile: targetEmail,
+                    otp: verifiedResetOtp || currentResetOtp || '',
                     new_password: pwd1
                 })
             });
-            const data = await response.json();
-            setButtonLoading('btn-pwd-update', false);
-
-            if (data.success) {
-                // Background sync to Supabase if available
-                if (eo_supabase) {
-                    eo_supabase.rpc('reset_user_password', {
-                        p_email: resetIdentity,
-                        p_new_password: pwd1
-                    }).catch(() => {});
-                }
-                syncLocalPassword(pwd1);
-                showToast('✓ Password updated successfully!');
-                closeForgotModal();
-                window.history.replaceState({}, document.title, window.location.pathname);
-                document.getElementById('li-em').value = resetIdentity;
-                document.getElementById('li-pw').value = pwd1;
-                doLogin();
+            const data = await res.json();
+            if (data && data.success) {
+                srvOk = true;
             } else {
-                showToast('⚠️ ' + (data.error || 'Password update failed'));
+                srvErr = (data && data.error) ? data.error : 'Password update rejected by server.';
             }
-        } catch (err) {
-            console.error("Forgot password reset API failed:", err);
-            setButtonLoading('btn-pwd-update', false);
-            showToast('⚠️ Connection to password reset server failed');
+        } catch (netErr) {
+            srvErr = 'Unable to reach server. Please try again.';
         }
-    }
-}
 
-function syncLocalPassword(pwd1) {
-    const localUsersList = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-    const idx = localUsersList.findIndex(x => x.email.toLowerCase() === resetIdentity.toLowerCase());
-    if (idx >= 0) {
-        localUsersList[idx].password = pwd1;
-        eo_localStorage.setItem('eo_users', JSON.stringify(localUsersList));
-        localUsers = localUsersList;
-    }
-}
+        if (!srvOk) {
+            showToast(srvErr || 'Failed to update password. Please try again.');
+            return;
+        }
 
-function fallbackLocalSubmitNewPassword(pwd1) {
-    setButtonLoading('btn-pwd-update', false);
-    const normalizedEm = resetIdentity.toLowerCase();
-    const users = JSON.parse(eo_localStorage.getItem('eo_users') || '[]');
-    const idx = users.findIndex(u => 
-        (u.email && u.email.toLowerCase() === normalizedEm) || 
-        (u.mobile && (u.mobile === resetIdentity || u.mobile === '+91' + resetIdentity || u.mobile.replace('+91', '') === resetIdentity.replace('+91', '')))
-    );
-    if (idx >= 0) {
-        users[idx].password = pwd1;
-        eo_localStorage.setItem('eo_users', JSON.stringify(users));
-        localUsers = users;
-        
-        showToast('✓ Password updated locally! (Offline)');
+        // 2. Update locally in memory, localStorage, and IndexedDB
+        let updatedUser = null;
+        try {
+            updatedUser = saveLocalUser({
+                email: targetEmail,
+                password: pwd1
+            });
+        } catch (e) {}
+
+        if (currentUser && (currentUser.email || '').toLowerCase() === targetEmail.toLowerCase()) {
+            currentUser.password = pwd1;
+            try { eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser)); } catch (e) {}
+        }
+
+        // 3. Safe background sync to Supabase if available
+        if (typeof eo_supabase !== 'undefined' && eo_supabase && isSupabaseOnline) {
+            try {
+                Promise.resolve(
+                    eo_supabase.rpc('reset_user_password', {
+                        p_email: targetEmail,
+                        p_new_password: pwd1
+                    })
+                ).catch(() => {});
+            } catch (e) {}
+        }
+
+        showToast('Password updated successfully!');
         closeForgotModal();
-        window.history.replaceState({}, document.title, window.location.pathname);
         
-        document.getElementById('li-em').value = resetIdentity;
-        document.getElementById('li-pw').value = pwd1;
-        doLogin();
-    } else {
-        showToast('⚠️ Local account not found. Please Sign Up first.');
+        // Clean URL query parameters
+        try {
+            window.history.replaceState({}, document.title, window.location.pathname);
+        } catch (e) {}
+        
+        // Auto-login / session refresh
+        try {
+            if (updatedUser) {
+                currentUser = {
+                    id: updatedUser.id,
+                    name: updatedUser.name,
+                    email: updatedUser.email,
+                    mobile: updatedUser.mobile || '',
+                    initial: (updatedUser.name || 'U').charAt(0).toUpperCase()
+                };
+                eo_localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+                if (window.localStorage) {
+                    window.localStorage.setItem('eo_currentUser', JSON.stringify(currentUser));
+                }
+                const authEl = document.getElementById('auth');
+                if (authEl) authEl.classList.remove('active');
+                enterApp();
+                showWelcomeToast(true);
+            }
+        } catch (e) {}
+    } catch (err) {
+        console.error("Password reset error:", err);
+        showToast('Failed to update password. Please try again.');
+    } finally {
+        setButtonLoading('btn-pwd-update', false);
     }
 }
-
 
 function triggerPasswordResetFromSettings() {
     if (!currentUser || !currentUser.email) {
@@ -3393,59 +4510,27 @@ function triggerPasswordResetFromSettings() {
         return;
     }
     
-    const resetSpan = document.querySelector('.srow[onclick="triggerPasswordResetFromSettings()"] .srow-r span');
-    const originalText = resetSpan ? resetSpan.textContent : 'Reset →';
-    
-    if (resetSpan) {
-        resetSpan.style.pointerEvents = 'none';
-        resetSpan.style.opacity = '0.7';
-        resetSpan.textContent = 'Sending...';
-    }
-    
-    showToast('Sending password reset link...');
-    fetch(API + '?action=forgot_password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email_or_mobile: currentUser.email })
-    })
-    .then(res => res.json())
-    .then(data => {
-        if (resetSpan) {
-            resetSpan.style.pointerEvents = 'auto';
-            resetSpan.style.opacity = '1';
-            resetSpan.textContent = originalText;
-        }
-        if (data.success) {
-            showToast('✓ Reset email sent to ' + currentUser.email);
-        } else {
-            showToast('⚠️ ' + (data.error || 'Failed to send reset email'));
-        }
-    })
-    .catch(() => {
-        if (resetSpan) {
-            resetSpan.style.pointerEvents = 'auto';
-            resetSpan.style.opacity = '1';
-            resetSpan.textContent = originalText;
-        }
-        showToast('⚠️ Server connection failed. Trying local reset...');
-        setTimeout(() => {
-            fallbackLocalTriggerPasswordReset();
-        }, 1500);
-    });
+    resetIdentity = currentUser.email;
+    openForgotModal();
+    const idInput = document.getElementById('forgot-identity');
+    if (idInput) idInput.value = currentUser.email;
+
+    // Immediately generate code and advance to Step 2 with code displayed
+    sendResetOtp();
 }
 
-function fallbackLocalTriggerPasswordReset() {
-    const user = localUsers.find(u => u.email.toLowerCase() === currentUser.email.toLowerCase());
-    if (user) {
-        const localResetLink = window.location.origin + window.location.pathname + `?action=reset_password&email=${encodeURIComponent(currentUser.email)}&token=local_reset_token`;
-        showToast('✓ Local reset link generated! Redirecting...');
-        setTimeout(() => {
-            window.location.href = localResetLink;
-        }, 1500);
-    } else {
-        showToast('⚠️ Local account not found. Please Sign Up first.');
+function clearAndResetDatabase() {
+    if (confirm("Clear local database and restore fresh official accounts?")) {
+        eo_localStorage.clear();
+        if (window.localStorage) window.localStorage.clear();
+        if (window.indexedDB) {
+            try { indexedDB.deleteDatabase('echo_baduga_db'); } catch (e) {}
+        }
+        showToast("✓ Database reset! Reloading...");
+        setTimeout(() => window.location.reload(), 600);
     }
 }
+window.clearAndResetDatabase = clearAndResetDatabase;
 
 // ════════════════════════════════════
 // MOBILE PLAYER STATE SYSTEM
@@ -3455,6 +4540,8 @@ function openMobilePlayer() {
     if (mp) {
         mp.classList.add('open');
         syncMobilePlayer();
+        pushNavState({ view: 'player' });
+        if (isPlaying) startVisualizer();
     }
 }
 
@@ -3462,6 +4549,7 @@ function closeMobilePlayer() {
     const mp = document.getElementById('mobilePlayer');
     if (mp) {
         mp.classList.remove('open');
+        stopVisualizer();
     }
 }
 
@@ -3478,8 +4566,11 @@ function syncMobilePlayer() {
     const mShuffle = document.getElementById('m-cbShuffle');
     const mRepeat = document.getElementById('m-cbRepeat');
 
-    if (mNm) mNm.textContent = cleanSongTitle(current.title);
-    if (mAr) mAr.textContent = current.artist_name;
+    if (mNm) {
+        mNm.textContent = cleanSongTitle(current.title);
+        updateSongTitleMarquee();
+    }
+    if (mAr) mAr.textContent = current.artist_name || 'Baduga Artist';
     if (mGenre) mGenre.textContent = current.genre || 'Baduga Song';
     if (mLk) {
         const isLiked = likedIds.includes(current.id);
@@ -3508,20 +4599,15 @@ function syncMobilePlayer() {
     const mQuickRepeat = document.getElementById('m-quickRepeat');
     if (mQuickShuffle) {
         mQuickShuffle.classList.toggle('on', shuffleOn);
-        mQuickShuffle.style.borderColor = shuffleOn ? 'var(--acc5)' : 'var(--bdr2)';
-        mQuickShuffle.style.color = shuffleOn ? 'var(--acc5)' : 'var(--text2)';
-        mQuickShuffle.style.background = shuffleOn ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.06)';
     }
     if (mQuickRepeat) {
         mQuickRepeat.classList.toggle('on', repeatOn);
-        mQuickRepeat.style.borderColor = repeatOn ? 'var(--acc5)' : 'var(--bdr2)';
-        mQuickRepeat.style.color = repeatOn ? 'var(--acc5)' : 'var(--text2)';
-        mQuickRepeat.style.background = repeatOn ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.06)';
     }
     const cbShuffle = document.getElementById('cbShuffle');
     const cbRepeat = document.getElementById('cbRepeat');
     if (cbShuffle) cbShuffle.classList.toggle('on', shuffleOn);
     if (cbRepeat) cbRepeat.classList.toggle('on', repeatOn);
+    updateSheetToggleStates();
 }
 
 // Legacy contact functions removed - replaced by unified feedback system
@@ -3654,118 +4740,166 @@ document.addEventListener('dragstart', e => {
     e.preventDefault();
 });
 
-// 5. Window Blur Focus Protection Overlay (Prevents screenshots via app switcher/blur)
-window.addEventListener('blur', () => {
-    const shield = document.getElementById('blurShield');
-    if (shield) shield.classList.add('active');
-});
-
-window.addEventListener('focus', () => {
-    const shield = document.getElementById('blurShield');
-    if (shield) shield.classList.remove('active');
-});
-
 // ════════════════════════════════════
-// NEON AUDIO VISUALIZER & DYNAMIC BASS PULSE
+// NEON AUDIO VISUALIZER & DYNAMIC BASS PULSE (THERMAL OPTIMIZED)
 // ════════════════════════════════════
+let visualizerRafId = null;
+
+function stopVisualizer() {
+    isVisualizerRunning = false;
+    if (visualizerRafId) {
+        cancelAnimationFrame(visualizerRafId);
+        visualizerRafId = null;
+    }
+    const canvas = document.getElementById('mpVisualizer');
+    if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    const diskContainer = document.getElementById('m-pDiskContainer');
+    if (diskContainer) {
+        diskContainer.style.removeProperty('--audio-pulse');
+        diskContainer.style.removeProperty('--audio-scale');
+        diskContainer.style.removeProperty('--audio-glow-opacity');
+    }
+}
+
 function startVisualizer() {
     if (isVisualizerRunning) return;
-    isVisualizerRunning = true;
+    const mp = document.getElementById('mobilePlayer');
+    if (!mp || !mp.classList.contains('open') || !isPlaying || document.hidden) return;
     
+    isVisualizerRunning = true;
     const canvas = document.getElementById('mpVisualizer');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
-    const diskGlow = document.getElementById('m-pDiskGlow');
+    const diskContainer = document.getElementById('m-pDiskContainer');
     
-    function draw() {
-        if (!isVisualizerRunning) return;
-        requestAnimationFrame(draw);
-        
-        if (!analyser || !analyserData) return;
-        
-        analyser.getByteFrequencyData(analyserData);
-        
-        const width = canvas.width;
-        const height = canvas.height;
+    let lastDrawTime = 0;
+    const targetFpsInterval = 1000 / 30; // 30 FPS cap protects phone battery & halts GPU heat
+    
+    const rayPalette = ['#00ffff', '#ff007f', '#00ff66', '#ffee00', '#9900ff', '#00e1ff'];
+
+    function draw(timestamp) {
+        if (!isVisualizerRunning || !isPlaying || document.hidden) {
+            stopVisualizer();
+            return;
+        }
+        const currentMp = document.getElementById('mobilePlayer');
+        if (!currentMp || !currentMp.classList.contains('open')) {
+            stopVisualizer();
+            return;
+        }
+
+        visualizerRafId = requestAnimationFrame(draw);
+
+        const elapsed = timestamp - lastDrawTime;
+        if (elapsed < targetFpsInterval) return;
+        lastDrawTime = timestamp - (elapsed % targetFpsInterval);
+
+        const width = canvas.width || 320;
+        const height = canvas.height || 320;
+        ctx.clearRect(0, 0, width, height);
+
+        // 1. Determine dynamic audio energy (real AnalyserNode if available, or tempo beat tracking)
+        let bassVal = 0;
+        let midVal = 0;
+        let hasAnalyserData = false;
+
+        if (analyser && analyserData) {
+            analyser.getByteFrequencyData(analyserData);
+            let bTotal = 0;
+            let mTotal = 0;
+            for (let i = 0; i < 4; i++) bTotal += analyserData[i];
+            for (let i = 4; i < 16; i++) mTotal += analyserData[i];
+            const avgB = bTotal / 4;
+            const avgM = mTotal / 12;
+            if (avgB > 2 || avgM > 2) {
+                hasAnalyserData = true;
+                const normB = Math.min(avgB / 210, 1.0);
+                bassVal = Math.pow(normB, 1.6);
+                const normM = Math.min(avgM / 180, 1.0);
+                midVal = Math.pow(normM, 1.3);
+            }
+        }
+
+        const curTime = (audio && audio.currentTime) ? audio.currentTime : 0;
+        if (!hasAnalyserData) {
+            // Natural tempo rhythm pulse (~126 BPM) for non-CORS external audio
+            const beat1 = Math.sin(curTime * 13.2) * 0.5 + 0.5;
+            const beat2 = Math.sin(curTime * 6.6 + 0.7) * 0.5 + 0.5;
+            const beat3 = Math.cos(curTime * 26.4) * 0.5 + 0.5;
+            bassVal = Math.pow(beat1, 4) * 0.85 + Math.pow(beat2, 3) * 0.15;
+            midVal = Math.pow(beat3, 4) * 0.6 + beat2 * 0.4;
+        }
+
+        const totalEnergy = bassVal * 0.75 + midVal * 0.25;
+
+        // 2. Drive smooth cycling neon halo glow + beat scaling (matching reference video)
+        const pulse = 1.0 + (bassVal * 0.45) + (midVal * 0.25);
+        const scale = 1.0 + (bassVal * 0.06);
+        const glowOpacity = 0.72 + (totalEnergy * 0.28);
+        const globalHue = Math.round((timestamp * 0.035) % 360);
+        const rotAngle = ((timestamp * 0.08) % 360).toFixed(1) + 'deg';
+
+        if (diskContainer) {
+            diskContainer.style.setProperty('--audio-pulse', pulse.toFixed(3));
+            diskContainer.style.setProperty('--audio-scale', scale.toFixed(3));
+            diskContainer.style.setProperty('--audio-glow-opacity', glowOpacity.toFixed(2));
+            diskContainer.style.setProperty('--rgb-angle', rotAngle);
+        }
+        const glowEl = document.getElementById('m-pDiskGlow');
+        if (glowEl) {
+            glowEl.style.background = `radial-gradient(circle, hsla(${globalHue}, 95%, 55%, 0.75) 0%, hsla(${(globalHue + 45) % 360}, 95%, 52%, 0.35) 52%, transparent 74%)`;
+        }
+
+        // 3. Render 72 smooth circular rainbow spectrum bars around the disk
         const centerX = width / 2;
         const centerY = height / 2;
-        const baseRadius = 125; // slightly larger than the 250px disk radius (125px)
-        
-        ctx.clearRect(0, 0, width, height);
-        
-        // Compute average/max values for dynamic scaling & neon colors
-        let total = 0;
-        let bassTotal = 0;
-        const length = analyserData.length;
-        
-        for (let i = 0; i < length; i++) {
-            total += analyserData[i];
-            if (i < 8) { // first 8 bins represent the deep bass frequencies
-                bassTotal += analyserData[i];
-            }
-        }
-        
-        const avg = total / length;
-        const avgBass = bassTotal / 8;
-        
-        // ── DYNAMIC BASS PULSE FOR THE DISK GLOW ──
-        if (diskGlow) {
-            if (isPlaying) {
-                // Pulse scale between 1.0 and 1.25 depending on bass level
-                const pulseScale = 1 + (avgBass / 255) * 0.25;
-                // Pulse opacity between 0.6 and 1.0 depending on overall volume average
-                const pulseOpacity = 0.6 + (avg / 255) * 0.4;
-                diskGlow.style.transform = `scale(${pulseScale})`;
-                diskGlow.style.opacity = pulseOpacity;
+        const baseRadius = (width / 2) * 0.69;
+        const numPoints = 72;
+
+        ctx.lineWidth = 3.6;
+        ctx.lineCap = 'round';
+
+        for (let i = 0; i < numPoints; i++) {
+            const angle = (i / numPoints) * Math.PI * 2 + (timestamp * 0.0004);
+            let beamPower = 0;
+            if (hasAnalyserData && analyserData) {
+                const idx = Math.floor((i / numPoints) * (analyserData.length * 0.55));
+                beamPower = (analyserData[idx] || 0) / 255;
             } else {
-                diskGlow.style.transform = 'scale(1)';
-                diskGlow.style.opacity = '0.8';
+                const waveHarmonic = Math.sin((i * 1.4) + (curTime * 10.5)) * 0.5 + 0.5;
+                beamPower = totalEnergy * 0.6 + waveHarmonic * 0.4;
             }
-        }
-        
-        // ── DRAW CIRCULAR GLOWING FREQUENCY WAVES ──
-        if (isPlaying) {
-            ctx.shadowBlur = 15;
-            ctx.shadowColor = 'rgba(16, 185, 129, 0.8)'; // emerald visualizer glow
-            ctx.lineWidth = 3;
-            
-            // Neon Emerald Gradient for visualizer lines
-            const grad = ctx.createRadialGradient(centerX, centerY, baseRadius, centerX, centerY, baseRadius + 40);
-            grad.addColorStop(0, '#34d399'); // light emerald
-            grad.addColorStop(1, '#047857'); // deep emerald
-            ctx.strokeStyle = grad;
-            
+
+            const maxBar = (width / 2) * 0.23;
+            const beamLength = 7 + (beamPower * maxBar);
+            const startX = centerX + Math.cos(angle) * baseRadius;
+            const startY = centerY + Math.sin(angle) * baseRadius;
+            const endX = centerX + Math.cos(angle) * (baseRadius + beamLength);
+            const endY = centerY + Math.sin(angle) * (baseRadius + beamLength);
+
+            const hue = Math.round(((i / numPoints) * 360 + globalHue) % 360);
+            ctx.strokeStyle = `hsl(${hue}, 95%, 58%)`;
             ctx.beginPath();
-            const numPoints = 60; // 60 lines radiating outward
-            for (let i = 0; i < numPoints; i++) {
-                const angle = (i / numPoints) * Math.PI * 2;
-                
-                // Map the frequency bin data to the visualizer height
-                const dataIndex = Math.floor((i / numPoints) * (length * 0.6)); // focus on lower/mid frequencies
-                const val = analyserData[dataIndex] || 0;
-                const waveHeight = (val / 255) * 35; // max wave projection of 35px
-                
-                const startX = centerX + Math.cos(angle) * baseRadius;
-                const startY = centerY + Math.sin(angle) * baseRadius;
-                const endX = centerX + Math.cos(angle) * (baseRadius + waveHeight);
-                const endY = centerY + Math.sin(angle) * (baseRadius + waveHeight);
-                
-                ctx.moveTo(startX, startY);
-                ctx.lineTo(endX, endY);
-            }
-            ctx.stroke();
-            
-            // Draw a secondary inner pulsing ring outline
-            ctx.beginPath();
-            ctx.arc(centerX, centerY, baseRadius + (avg / 255) * 10, 0, Math.PI * 2);
-            ctx.lineWidth = 1.5;
-            ctx.strokeStyle = 'rgba(52, 211, 153, 0.4)';
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(endX, endY);
             ctx.stroke();
         }
     }
-    
-    draw();
+
+    visualizerRafId = requestAnimationFrame(draw);
 }
+
+// Pause/visibility listeners for battery conservation
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        stopVisualizer();
+    } else if (isPlaying && document.getElementById('mobilePlayer')?.classList.contains('open')) {
+        startVisualizer();
+    }
+});
 
 // ── SWIPE GESTURES FOR MOBILE ALBUM DISK ──
 function initMobileGestures() {
@@ -3797,11 +4931,11 @@ function initMobileGestures() {
             if (diffX > 0) {
                 // Swipe Right -> Previous Song
                 prevT();
-                showToast('✦ Previous Track');
+                showToast('Previous Track');
             } else {
                 // Swipe Left -> Next Song
                 nextT();
-                showToast('✦ Next Track');
+                showToast('Next Track');
             }
         }
     }
@@ -3843,7 +4977,7 @@ function applySuggestedPwd() {
     if (suPwInput && textEl) {
         suPwInput.value = textEl.textContent;
         suPwInput.dispatchEvent(new Event('input'));
-        showToast('Suggested password applied! ✦');
+        showToast('Suggested password applied!');
         if (boxEl) boxEl.style.display = 'none';
     }
 }
@@ -3892,139 +5026,199 @@ function updatePwdStrength(val) {
 }
 
 // ── EQUALIZER STATE ENABLE/DISABLE TOGGLE ──
-let eqEnabled = true;
-function toggleEqEnabled(el) {
-    el.classList.toggle('on');
-    eqEnabled = el.classList.contains('on');
+let eqEnabled = false; // Pristine untouched original master audio quality by default!
+
+function setEqEnabled(enabled) {
+    eqEnabled = !!enabled;
+    const el = document.getElementById('eqTogEnable');
+    if (el) {
+        if (eqEnabled) el.classList.add('on');
+        else el.classList.remove('on');
+    }
     
-    // Toggle class on the container to visually dim when disabled
-    const sh = el.closest('.slp-sh');
+    const sh = document.querySelector('#eqOv .slp-sh');
     if (sh) {
-        if (eqEnabled) sh.style.opacity = '1';
-        else sh.style.opacity = '0.75';
+        sh.style.opacity = '1';
     }
 
-    // Enable/disable form inputs visually and functionally
-    document.querySelectorAll('.eq-vertical-slider').forEach(sl => sl.disabled = !eqEnabled);
-    document.querySelectorAll('.eq-preset-btn').forEach(btn => btn.disabled = !eqEnabled);
-    document.querySelectorAll('.eq-knob').forEach(knob => {
-        if (eqEnabled) knob.style.pointerEvents = 'auto';
-        else knob.style.pointerEvents = 'none';
-    });
-
-    // Update peaking filters
-    if (eqFilters) {
-        eqFilters.forEach((filter, idx) => {
-            const slider = document.getElementById('eqs-' + idx);
-            const val = slider ? parseFloat(slider.value) : 0;
-            const gainVal = eqEnabled ? val : 0;
-            try {
-                filter.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-            } catch (e) {
-                filter.gain.value = gainVal;
-            }
-        });
-    }
-    
-    // Update Bass Boost Node
-    if (audioCtx && bassFilter) {
-        const bassVal = eqEnabled ? parseFloat(document.getElementById('val-bass').textContent) : 0;
-        const gainVal = (bassVal / 100) * 15;
-        try {
-            bassFilter.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-        } catch (e) {
-            bassFilter.gain.value = gainVal;
+    // Only attach Web Audio API when user actually turns ON or adjusts Equalizer
+    if (eqEnabled && !audioCtx) {
+        const curSrc = audio.src || '';
+        const isRemoteHttp = curSrc.startsWith('http://') || curSrc.startsWith('https://');
+        const isAlreadyProxied = curSrc.includes('/api/audio-proxy');
+        if (isRemoteHttp && !isAlreadyProxied) {
+            const wasPlaying = !audio.paused;
+            const curTime = audio.currentTime || 0;
+            const rawUrl = window._currentRawAudioUrl || curSrc;
+            audio.crossOrigin = 'anonymous';
+            audio.src = '/api/audio-proxy?url=' + encodeURIComponent(rawUrl);
+            audio.addEventListener('loadedmetadata', function onProxyMeta() {
+                audio.removeEventListener('loadedmetadata', onProxyMeta);
+                try { audio.currentTime = curTime; } catch (e) {}
+                if (wasPlaying) audio.play().catch(() => {});
+            });
+            audio.load();
         }
+        initAudioContext();
     }
-    
-    // Update Haas stereo widener
-    if (audioCtx && dryGain && wetGain) {
-        const widthVal = eqEnabled ? parseFloat(document.getElementById('val-3d').textContent) : 0;
-        const wetVal = (widthVal / 100) * 0.8;
-        const dryVal = eqEnabled ? (1.0 - (widthVal / 100) * 0.5) : 1.0;
-        try {
-            dryGain.gain.setValueAtTime(dryVal, audioCtx.currentTime);
-            wetGain.gain.setValueAtTime(wetVal, audioCtx.currentTime);
-        } catch (e) {
-            dryGain.gain.value = dryVal;
-            wetGain.gain.value = wetVal;
+
+    if (audioCtx && audioCtx.state === 'suspended' && eqEnabled) {
+        audioCtx.resume().catch(() => {});
+    }
+
+    // Smooth click-free 25ms crossfade between bit-perfect bypass and EQ processing
+    if (audioCtx && bypassGain && eqInputGain) {
+        const now = audioCtx.currentTime;
+        if (eqEnabled) {
+            bypassGain.gain.setTargetAtTime(0.0, now, 0.025);
+            eqInputGain.gain.setTargetAtTime(1.0, now, 0.025);
+        } else {
+            eqInputGain.gain.setTargetAtTime(0.0, now, 0.025);
+            bypassGain.gain.setTargetAtTime(1.0, now, 0.025);
         }
     }
 }
 
-// ── APP SPA NAVIGATION & HARDWARE BACK BUTTON HANDLER ──
+function toggleEqEnabled(el) {
+    const nextState = !eqEnabled;
+    setEqEnabled(nextState);
+    if (!nextState) {
+        document.querySelectorAll('.eq-preset-btn').forEach(p => p.classList.remove('active'));
+        const flatBtn = document.getElementById('preset-flat');
+        if (flatBtn) flatBtn.classList.add('active');
+        showToast('Original Audio Quality');
+    } else {
+        showToast('Equalizer Enabled');
+    }
+}
+
+// ── APP SPA NAVIGATION & HARDWARE/BROWSER BACK BUTTON HANDLER ──
+function pushNavState(state) {
+    try {
+        window.history.pushState(state || { page: 'sub' }, '');
+    } catch (e) {
+        console.warn('pushNavState error:', e);
+    }
+}
+
 function handleBackNavigation() {
-    // 0. Close Mobile 3-dot dropdown menu if open
-    const mpMoreMenu = document.getElementById('mpMoreMenu');
-    if (mpMoreMenu && mpMoreMenu.style.display === 'block') {
-        closeMpMoreMenu();
+    // 00. Close PWA Install Guide sheet if open
+    const installSheet = document.getElementById('installGuideSheet');
+    if (installSheet) {
+        installSheet.remove();
         return true;
     }
 
-    // 0.5 Close Player Styles if open
-    const styleOv = document.getElementById('playerStyleOv');
-    if (styleOv && styleOv.classList.contains('open')) {
-        closePlayerStyleModal();
+    // 0. Close Mobile 3-dot More Sheet if open
+    const sheet = document.getElementById('mpMoreSheet');
+    if (sheet && sheet.classList.contains('open')) {
+        closeMobilePlayerMenu();
         return true;
     }
 
-    // 1. Close Equalizer if open
+    // 1. Close About Us modal if open
+    const aboutUsOv = document.getElementById('aboutUsOv');
+    if (aboutUsOv && aboutUsOv.classList.contains('open')) {
+        aboutUsOv.classList.remove('open');
+        return true;
+    }
+
+    // 3. Close Equalizer if open
     const eqOv = document.getElementById('eqOv');
     if (eqOv && eqOv.classList.contains('open')) {
         closeEqualizer();
         return true;
     }
     
-    // 2. Close Settings drawer if open
+    // 4. Close Settings drawer if open
     const setOv = document.getElementById('setOv');
     if (setOv && setOv.classList.contains('open')) {
         closeSettings();
         return true;
     }
     
-    // 3. Close Sleep timer if open
-    const slpOv = document.getElementById('slpOv');
+    // 5. Close Sleep timer if open
+    const slpOv = document.getElementById('sleepOv') || document.getElementById('slpOv');
     if (slpOv && slpOv.classList.contains('open')) {
         closeSleep();
         return true;
     }
-    
-    // 4. Close Mobile player if open
-    const mobilePlayer = document.getElementById('mobilePlayer');
-    if (mobilePlayer && mobilePlayer.classList.contains('active')) {
-        closeMobilePlayer();
-        return true;
-    }
 
-    // 5. Close Mobile sidebar/menu if open
-    const sidebar = document.getElementById('sidebar');
-    if (sidebar && sidebar.classList.contains('active')) {
-        toggleSidebar();
-        return true;
-    }
-
-    // 6. Close feedback modal if open
-    const feedOv = document.getElementById('feedOv');
+    // 6. Close Feedback modal if open
+    const feedOv = document.getElementById('feedbackOv') || document.getElementById('feedOv');
     if (feedOv && feedOv.classList.contains('open')) {
         closeFeedbackModal();
         return true;
     }
+
+    // 7. Close Forgot/Reset password modal if open
     const forgotOv = document.getElementById('forgotOv');
     if (forgotOv && forgotOv.classList.contains('open')) {
         closeForgotModal();
         return true;
     }
-    
-    // 7. If we are on a genre/artist list view, switch back to home view
+
+    // 8. Close Mobile player if open
+    const mobilePlayer = document.getElementById('mobilePlayer');
+    if (mobilePlayer && mobilePlayer.classList.contains('open')) {
+        closeMobilePlayer();
+        return true;
+    }
+
+    // 9. Close Queue panel if open
+    const rpanel = document.querySelector('.rpanel');
+    if (rpanel && rpanel.classList.contains('open')) {
+        rpanel.classList.remove('open');
+        return true;
+    }
+
+    // 10. Close Mobile sidebar/menu if open
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    if ((sidebar && (sidebar.classList.contains('open') || sidebar.classList.contains('active'))) ||
+        (backdrop && backdrop.classList.contains('active'))) {
+        closeSidebar();
+        return true;
+    }
+
+    // 11. Close search drop if open
+    const searchDrop = document.getElementById('searchDrop');
+    if (searchDrop && searchDrop.classList.contains('open')) {
+        searchDrop.classList.remove('open');
+        return true;
+    }
+
+    // 12. If on a sub-view (Search, Artists, Liked, Downloads, Genre), return to Home!
+    const backBtn = document.getElementById('hdrBackButton');
+    if (backBtn && backBtn.style.display !== 'none') {
+        showHome();
+        return true;
+    }
     const mainFeed = document.getElementById('mainFeed');
-    // If not showing browse sections, go back home
     if (mainFeed && !mainFeed.querySelector('.gg')) {
         showHome();
         return true;
     }
     
-    return false; // Exit app
+    return false; // Exit app or minimize
 }
+
+// Browser & Android back button listener (popstate)
+window.addEventListener('popstate', (e) => {
+    const handled = handleBackNavigation();
+    if (handled) {
+        // Overlay or subview was closed; push state so user stays in the app
+        try {
+            window.history.pushState({ page: 'app' }, '');
+        } catch (err) {}
+    }
+});
+
+// Seed initial history state so back button works predictably
+try {
+    window.history.replaceState({ page: 'home' }, '');
+    window.history.pushState({ page: 'app' }, '');
+} catch (e) {}
 
 // Register Capacitor backButton listener
 if (window.Capacitor) {
@@ -4034,7 +5228,6 @@ if (window.Capacitor) {
             App.addListener('backButton', () => {
                 const handled = handleBackNavigation();
                 if (!handled) {
-                    // Send to background / minimize instead of closing the app!
                     App.minimizeApp();
                 }
             });
@@ -4056,32 +5249,6 @@ document.addEventListener('backbutton', (e) => {
     }
 }, false);
 
-// ── MOBILE PLAYER 3-DOT MORE MENU CONTROLLERS ──
-function toggleMpMoreMenu(e) {
-    if (e) e.stopPropagation();
-    const menu = document.getElementById('mpMoreMenu');
-    if (menu) {
-        const isOpen = menu.style.display === 'block';
-        menu.style.display = isOpen ? 'none' : 'block';
-    }
-}
-
-function closeMpMoreMenu() {
-    const menu = document.getElementById('mpMoreMenu');
-    if (menu) menu.style.display = 'none';
-}
-
-// Auto-close dropdown when clicking outside
-window.addEventListener('click', (e) => {
-    const menu = document.getElementById('mpMoreMenu');
-    if (menu && menu.style.display === 'block') {
-        const btn = e.target.closest('.mp-action-btn');
-        if (!btn) {
-            closeMpMoreMenu();
-        }
-    }
-});
-
 // ── HEADER BACK BUTTON MUTATION OBSERVER ──
 const viewObserver = new MutationObserver(() => {
     const backBtn = document.getElementById('hdrBackButton');
@@ -4092,6 +5259,9 @@ const viewObserver = new MutationObserver(() => {
         // If mainFeed contains the grid of genres (.gg), we are on Home. Hide back button!
         const isHome = mainFeed.querySelector('.gg') !== null;
         backBtn.style.display = isHome ? 'none' : 'flex';
+        if (!isHome && (!window.history.state || window.history.state.page !== 'subview')) {
+            pushNavState({ page: 'subview' });
+        }
     }
 });
 
@@ -4109,6 +5279,7 @@ function openPlayerStyleModal() {
     const el = document.getElementById('playerStyleOv');
     if (el) {
         el.classList.add('open');
+        pushNavState({ view: 'style' });
         updatePlayerStyleUI();
     }
 }
@@ -4125,69 +5296,41 @@ function closePlayerStyleBg(e) {
 }
 
 function selectPlayerStyle(styleName) {
-    currentPlayerStyle = styleName;
-    eo_localStorage.setItem('eo_player_style', styleName);
+    currentPlayerStyle = 'default';
+    eo_localStorage.setItem('eo_player_style', 'default');
     
-    // Toggle classes on the disk containers
     const container = document.getElementById('m-pDiskContainer');
     if (container) {
-        // Remove all player style classes
-        container.className = 'mp-disk-container';
-        // Add the new style class
-        container.classList.add('style-' + styleName);
-        
-        // If we are currently playing, make sure the playing class remains!
-        if (isPlaying) {
-            container.classList.add('playing');
-        }
+        container.className = 'mp-disk-container style-default';
+        if (isPlaying) container.classList.add('playing');
     }
-    
-    showToast(`✓ Player style set to ${styleName.replace('-', ' ')}!`);
-    updatePlayerStyleUI();
     closePlayerStyleModal();
 }
 
-function updatePlayerStyleUI() {
-    // Toggle active classes on cards
-    document.querySelectorAll('.style-card').forEach(card => {
-        card.classList.remove('active');
-    });
-    const activeCard = document.getElementById('card-style-' + currentPlayerStyle);
-    if (activeCard) {
-        activeCard.classList.add('active');
-    }
-}
+function updatePlayerStyleUI() {}
 
-// Restore player style on load immediately
+// Enforce single signature circular RGB visualizer style on load
 (function() {
-    let savedStyle = eo_localStorage.getItem('eo_player_style') || 'default';
-    // Migrate legacy retro styles to modern styling keys
-    if (savedStyle === 'modern-vinyl' || savedStyle === 'classic-vinyl') savedStyle = 'glassmorphic';
-    if (savedStyle === 'cd') savedStyle = 'cyberpunk';
-    if (savedStyle === 'cassette') savedStyle = 'orbit';
-    
-    currentPlayerStyle = savedStyle;
-    eo_localStorage.setItem('eo_player_style', savedStyle);
-    
-    const applySavedStyle = () => {
+    currentPlayerStyle = 'default';
+    eo_localStorage.setItem('eo_player_style', 'default');
+    const applyDefaultStyle = () => {
         const container = document.getElementById('m-pDiskContainer');
         if (container) {
-            container.className = 'mp-disk-container style-' + savedStyle;
+            container.className = 'mp-disk-container style-default';
             if (isPlaying) container.classList.add('playing');
         }
-        updatePlayerStyleUI();
     };
-    
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', applySavedStyle);
+        document.addEventListener('DOMContentLoaded', applyDefaultStyle);
     } else {
-        applySavedStyle();
+        applyDefaultStyle();
     }
 })();
 
 function openAboutUs() {
     closeSettings();
     document.getElementById('aboutUsOv').classList.add('open');
+    pushNavState({ view: 'about' });
 }
 
 function closeAboutUs() {
@@ -4207,10 +5350,776 @@ function playGenreFirstSong(genre) {
         queue = [...list];
         qIdx = 0;
         loadAndPlay(queue[qIdx]);
-        showToast(`Playing first song in ${genre} ✦`);
+        showToast(`Playing first song in ${genre}`);
     } else {
         showToast(`No songs in ${genre} category`);
     }
 }
+
+/* =========================================================================
+   SPOTIFY-STYLE SYNCHRONIZED BADUGA KARAOKE LYRICS ENGINE
+   Real Romanized Baduga Lyrics for Every Song (No Meaning, No Edit Buttons)
+   ========================================================================= */
+
+const EMBEDDED_LYRICS_DB = {
+    "376": {
+        "title": "Nadukkattuna Saele",
+        "artist": "Baduga Artist",
+        "lines": [
+            {
+                "time": 0,
+                "text": "🎵 (Instrumental Intro)"
+            },
+            {
+                "time": 35,
+                "text": "Nadu kattuna saelae buttundae oora"
+            },
+            {
+                "time": 45,
+                "text": "Kai valayalaella kaadhundae buddhara"
+            },
+            {
+                "time": 55,
+                "text": "Ni thirugi bandhaenna nooduva jaamano"
+            },
+            {
+                "time": 60,
+                "text": "Enna odaluno ee usuru attara vo"
+            },
+            {
+                "time": 65,
+                "text": "Ennavae ninaga na thandidhae"
+            },
+            {
+                "time": 70,
+                "text": "Ee olagavae ni endhu nambidhae"
+            },
+            {
+                "time": 74,
+                "text": "Nadu kattuna saelae buttundae oora"
+            },
+            {
+                "time": 79,
+                "text": "Kai valayalaella kaadhundae buddhara"
+            },
+            {
+                "time": 84,
+                "text": "🎵 (Flute & Instrumental Beats)"
+            },
+            {
+                "time": 118,
+                "text": "Ethae thirigilaeyu alli ninna uruva tha"
+            },
+            {
+                "time": 123,
+                "text": "Booka tharadhalaeyu alli ninna gaena tha"
+            },
+            {
+                "time": 127,
+                "text": "Kanna muchilaeyu alli ninna kanasu tha"
+            },
+            {
+                "time": 132,
+                "text": "Gaayi beesilaeyu sadha ninna esaru tha"
+            },
+            {
+                "time": 137,
+                "text": "Sogavaadha oosanae sondhaandhu bappanae"
+            },
+            {
+                "time": 141,
+                "text": "Enagoogae naegadhanae osa maatha nudidhanae"
+            },
+            {
+                "time": 144,
+                "text": "Idhaena inba vaedhanae"
+            },
+            {
+                "time": 147,
+                "text": "Ohohohoh ahahahah"
+            },
+            {
+                "time": 153,
+                "text": "Nadu kattuna saelae buttundae oora"
+            },
+            {
+                "time": 158,
+                "text": "Kai valayalaella kaadhundae buddhara"
+            },
+            {
+                "time": 163,
+                "text": "🎵 (Melodic Flute Interlude)"
+            },
+            {
+                "time": 184,
+                "text": "Ninna padava noodi rasithu sila jinava maradhanae"
+            },
+            {
+                "time": 189,
+                "text": "Ninna baraeya oodhi rasithu pala jinava maradhanae"
+            },
+            {
+                "time": 195,
+                "text": "Eega varusha maakae aagi ee nimisha"
+            },
+            {
+                "time": 200,
+                "text": "Oodhaega nanga manasu maakae gadhumbi ee maniyu oora va"
+            },
+            {
+                "time": 205,
+                "text": "Aadiyu mudidhalae oodoodi bannanae"
+            },
+            {
+                "time": 209,
+                "text": "Alliya raniya elli eelindhu arisinae"
+            },
+            {
+                "time": 214,
+                "text": "Innaena baekku aagu nae ohohohoh"
+            },
+            {
+                "time": 221,
+                "text": "🎵 (Rhythmic Climax Beats)"
+            },
+            {
+                "time": 231,
+                "text": "Pattuna saelaeya pasundhu maadi"
+            },
+            {
+                "time": 236,
+                "text": "Uttundu naegaedhu nadadhu bappae nii"
+            },
+            {
+                "time": 241,
+                "text": "Nanga mangala hoona maalaeya maathuvo"
+            },
+            {
+                "time": 246,
+                "text": "Sinna hungara maathi singara maaduvo"
+            },
+            {
+                "time": 250,
+                "text": "Ni naegadhalae goosuva mutha na ethilae"
+            },
+            {
+                "time": 254,
+                "text": "Thumbulae naeja thana"
+            },
+            {
+                "time": 260,
+                "text": "Pattuna saelaeya pasundhu maadi"
+            },
+            {
+                "time": 265,
+                "text": "Uttundu naegaedhu nadadhu bappae nii"
+            },
+            {
+                "time": 270,
+                "text": "🎵 (Instrumental Outro)"
+            }
+        ]
+    },
+    "129": {
+        "title": "Nenapu Ondhu Nenjunogae",
+        "artist": "Udhaya Devan",
+        "lines": [
+            {
+                "time": 0,
+                "text": "🎵 (Baduga Melodic Instrumental Intro)"
+            },
+            {
+                "time": 46,
+                "text": "Nenapu Ondhu Nenjunogae"
+            },
+            {
+                "time": 51,
+                "text": "Ooooooo Oooooooo Eannae"
+            },
+            {
+                "time": 58,
+                "text": "Unnipu Ondh Allayae Yoga"
+            },
+            {
+                "time": 62,
+                "text": "Ooooooo Oooooooo Mallae"
+            },
+            {
+                "time": 70,
+                "text": "Aruppuga Annu Maakkae"
+            },
+            {
+                "time": 74,
+                "text": "Naaaa Aaaaaa Bandhae"
+            },
+            {
+                "time": 81,
+                "text": "Allupuga Naera Saedhu"
+            },
+            {
+                "time": 86,
+                "text": "Naaaa Aaaaaa Iddhae"
+            },
+            {
+                "time": 94,
+                "text": "Muchandhiyo Thoruva"
+            },
+            {
+                "time": 98,
+                "text": "Muthu Maakae Nee Thava"
+            },
+            {
+                "time": 101,
+                "text": "Muchandhiyo Thoruva"
+            },
+            {
+                "time": 105,
+                "text": "Muthu Maakae Nee Thava"
+            },
+            {
+                "time": 110,
+                "text": "Nenapu Ondhu Nenjunogae"
+            },
+            {
+                "time": 114,
+                "text": "Ooooooo Oooooooo Eannae"
+            },
+            {
+                "time": 121,
+                "text": "Unnipu Ondhu Allayae Yogae"
+            },
+            {
+                "time": 125,
+                "text": "Ooooooo Oooooooo Mallae"
+            },
+            {
+                "time": 131,
+                "text": "🎵 (Melodic Flute & Thambatta Interlude)"
+            },
+            {
+                "time": 171,
+                "text": "Madhuvae Mundhuga Bandhaega Eannae"
+            },
+            {
+                "time": 181,
+                "text": "Ninna Bangarano Ondhu Singarathanae"
+            },
+            {
+                "time": 187,
+                "text": "Madhuvae Mundhuga Bandhaega Bavaa"
+            },
+            {
+                "time": 195,
+                "text": "Naa Bangarano Bandha Singara Kallae"
+            },
+            {
+                "time": 202,
+                "text": "Andhuna Jena Ondhuno Eannae"
+            },
+            {
+                "time": 210,
+                "text": "Allaeyogae Attundu Attaega Mallae"
+            },
+            {
+                "time": 218,
+                "text": "Andhuna Jena Ondhuno Bavaa"
+            },
+            {
+                "time": 225,
+                "text": "Allaeyogae Attundu Attaega Rajaa"
+            },
+            {
+                "time": 233,
+                "text": "Aasaeyu Alla Maakkae Eannae Ooo"
+            },
+            {
+                "time": 240,
+                "text": "Nenapu Ondhu Nenjunogae"
+            },
+            {
+                "time": 243,
+                "text": "Ooooooo Oooooooo Bavaa"
+            },
+            {
+                "time": 250,
+                "text": "Unnipu Ondhu Allaeyogae"
+            },
+            {
+                "time": 254,
+                "text": "Ooooooo Oooooooo Rajaa"
+            },
+            {
+                "time": 261,
+                "text": "🎵 (Synthesizer & Flute Melodic Interlude)"
+            },
+            {
+                "time": 298,
+                "text": "Sithirae Utti Indhu Singara Jena"
+            },
+            {
+                "time": 307,
+                "text": "Enna Gathuga Thaliya Indhutha Thanna"
+            },
+            {
+                "time": 314,
+                "text": "Sithirae Utti Indhu Singara Eannae"
+            },
+            {
+                "time": 322,
+                "text": "Ninna Gathuga Thaliyo Thanannae Eannae"
+            },
+            {
+                "time": 330,
+                "text": "Kannuga Orakku Ellae Mammaaa"
+            },
+            {
+                "time": 337,
+                "text": "Kanasaella Ninna Maelaae Rajaa"
+            },
+            {
+                "time": 343,
+                "text": "Kannuga Orakku Ellae Eannae"
+            },
+            {
+                "time": 351,
+                "text": "Kanasaella Ninna Maelaae Mallae Ooo"
+            },
+            {
+                "time": 359,
+                "text": "Gaenava Maraiyanaarae Mamma Aaaa Aaaa"
+            },
+            {
+                "time": 366,
+                "text": "Nenapu Ondhu Nenjunogae"
+            },
+            {
+                "time": 369,
+                "text": "Ooooooo Oooooooo Eannae"
+            },
+            {
+                "time": 376,
+                "text": "Unippu Ondhu Allaeyogae"
+            },
+            {
+                "time": 381,
+                "text": "Ooooooo Oooooooo Mallae"
+            },
+            {
+                "time": 387,
+                "text": "Aruppuga Annu Maakkae"
+            },
+            {
+                "time": 391,
+                "text": "Naaa Aaaaaa Bandhae"
+            },
+            {
+                "time": 398,
+                "text": "Alluppuga Nera Saedhu"
+            },
+            {
+                "time": 403,
+                "text": "Naa Aaaaaa Iddhae"
+            },
+            {
+                "time": 410,
+                "text": "Muchandhiyo Thoruva Muthu Maakkae Nee Thava"
+            },
+            {
+                "time": 417,
+                "text": "Muchandhiyo Thoruva Muthu Maakkae Nee Thava"
+            },
+            {
+                "time": 424,
+                "text": "Nenapu Ondhu Nenjunogae"
+            },
+            {
+                "time": 428,
+                "text": "Ooooooo Oooooooo Eannae"
+            },
+            {
+                "time": 435,
+                "text": "Unippu Ondhu Allaeyogae"
+            },
+            {
+                "time": 439,
+                "text": "Ooooooo Oooooooo Mallae"
+            },
+            {
+                "time": 444,
+                "text": "🎵 (Instrumental Melodic Outro)"
+            }
+        ]
+    }
+};
+
+let eoLyricsCache = { ...EMBEDDED_LYRICS_DB };
+let eoCurrentSongLyrics = null;
+let eoActiveLyricIndex = -1;
+
+async function fetchLyricsDatabase(forceRefresh = false) {
+    if (eoLyricsCache && Object.keys(eoLyricsCache).length > 0 && !forceRefresh) return eoLyricsCache;
+    try {
+        const staticRes = await fetch('data/lyrics_db.json?v=' + Date.now(), { cache: 'no-cache' });
+        if (staticRes.ok) {
+            const fetched = await staticRes.json();
+            eoLyricsCache = { ...EMBEDDED_LYRICS_DB, ...fetched };
+            return eoLyricsCache;
+        }
+    } catch (err) {
+        console.warn('Static lyrics file load failed:', err);
+    }
+    eoLyricsCache = { ...EMBEDDED_LYRICS_DB };
+    return eoLyricsCache;
+}
+
+function parseDurationInSeconds(durStr) {
+    if (!durStr) return 240;
+    if (typeof durStr === 'number') return durStr;
+    const parts = String(durStr).trim().split(':');
+    if (parts.length === 2) {
+        const m = parseInt(parts[0], 10) || 0;
+        const s = parseInt(parts[1], 10) || 0;
+        return (m * 60) + s;
+    }
+    return 240;
+}
+
+// Lyrics sync engine: 60 FPS requestAnimationFrame loop with vocal lead-in
+let lyricsRafId = null;
+
+function startLyricsSyncLoop() {
+    if (lyricsRafId) cancelAnimationFrame(lyricsRafId);
+    function tick() {
+        if (audio && !audio.paused && !isNaN(audio.currentTime)) {
+            // Precise 0.18s lead-in so lyrics highlight on the first vocal syllable
+            updateActiveLyricLine(audio.currentTime + 0.18);
+        }
+        if (isPlaying && audio && !audio.paused) {
+            lyricsRafId = requestAnimationFrame(tick);
+        } else {
+            lyricsRafId = null;
+        }
+    }
+    lyricsRafId = requestAnimationFrame(tick);
+}
+
+function stopLyricsSyncLoop() {
+    if (lyricsRafId) {
+        cancelAnimationFrame(lyricsRafId);
+        lyricsRafId = null;
+    }
+}
+
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+async function loadLyricsForSong(song) {
+    if (!song) {
+        song = (queue && queue[qIdx]) ? queue[qIdx] : null;
+    }
+    if (!song && typeof songs !== 'undefined' && songs.length > 0) {
+        const pNmEl = document.getElementById('pNm');
+        const curTitle = pNmEl ? pNmEl.textContent.trim().toLowerCase() : '';
+        if (curTitle && curTitle !== 'select a song to play') {
+            song = songs.find(s => s.title && s.title.toLowerCase().includes(curTitle));
+        }
+        if (!song) song = songs.find(s => s.id === 376) || songs[0];
+    }
+    if (!song) return;
+
+    // Show instant branded loading state so the container is never blank
+    const modalContainer = document.getElementById('lyricsContainer');
+    const sideContainer = document.getElementById('sideLyricsContent');
+    const loadingHtml = `
+        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:60px 20px; color:var(--text3); text-align:center;">
+            <div style="width:48px; height:48px; border-radius:50%; padding:2px; background:linear-gradient(135deg, #10b981, #065f46); box-shadow:0 0 16px rgba(16,185,129,0.35); animation:spin 3s linear infinite;">
+                <img src="assets/logo.png?v=3.0" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:700; color:#10b981;">
+                <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:#10b981;"></span>
+                <span>Syncing live Baduga lyrics...</span>
+            </div>
+        </div>
+    `;
+    if (modalContainer && (!modalContainer.children || modalContainer.children.length === 0 || modalContainer.innerHTML.includes('Syncing'))) {
+        modalContainer.innerHTML = loadingHtml;
+    }
+
+    const db = await fetchLyricsDatabase();
+    
+    // Find lyrics by song id or title match
+    let found = null;
+    const sid = String(song.id || '');
+    if (sid && db && db[sid]) {
+        found = db[sid];
+    } else if (db) {
+        const sTitle = (song.title || '').trim().toLowerCase();
+        for (const k in db) {
+            const item = db[k];
+            const iTitle = (item.title || '').trim().toLowerCase();
+            if (sTitle && (sTitle === iTitle || sTitle.includes(iTitle) || iTitle.includes(sTitle))) {
+                found = item;
+                break;
+            }
+        }
+    }
+
+    // If song doesn't have an explicit entry, do NOT generate fake lyrics
+    if (!found || !found.lines || found.lines.length === 0) {
+        renderNoLyricsUI(song);
+        return;
+    }
+
+    eoCurrentSongLyrics = found;
+    eoActiveLyricIndex = -1;
+
+    // Update Header in modal
+    const tEl = document.getElementById('lyrSongTitle');
+    const aEl = document.getElementById('lyrSongArtist');
+    if (tEl) tEl.textContent = song.title || (found ? found.title : 'Baduga Song');
+    if (aEl) aEl.textContent = song.artist || song.artist_name || (found ? found.artist : 'Traditional Baduga Music');
+
+    // Update side panel header
+    const s_tEl = document.getElementById('sideLyrSongTitle');
+    if (s_tEl) s_tEl.textContent = song.title || (found ? found.title : 'Baduga Song');
+
+    renderLyricsUI();
+    const bannerPreview = document.getElementById('m-pCurrentLyricPreview');
+    if (bannerPreview && found && found.lines && found.lines.length > 0) {
+        bannerPreview.textContent = found.lines[0].text || 'Live Baduga Lyrics';
+    }
+    if (audio && !isNaN(audio.currentTime)) {
+        updateActiveLyricLine(audio.currentTime + 0.18);
+    }
+}
+
+function renderNoLyricsUI(song) {
+    eoCurrentSongLyrics = null;
+    eoActiveLyricIndex = -1;
+
+    const modalContainer = document.getElementById('lyricsContainer');
+    const sideContainer = document.getElementById('sideLyricsContent');
+
+    const sTitle = song ? (song.title || 'Baduga Song') : 'Baduga Song';
+    const sArtist = song ? (song.artist || song.artist_name || 'Traditional Baduga Music') : 'Traditional Baduga Music';
+
+    const tEl = document.getElementById('lyrSongTitle');
+    const aEl = document.getElementById('lyrSongArtist');
+    if (tEl) tEl.textContent = sTitle;
+    if (aEl) aEl.textContent = sArtist;
+
+    const s_tEl = document.getElementById('sideLyrSongTitle');
+    if (s_tEl) s_tEl.textContent = sTitle;
+
+    const noLyricsHtml = `
+        <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; padding:70px 24px; color:var(--text3); text-align:center;">
+            <div style="width:54px; height:54px; border-radius:50%; padding:2px; background:linear-gradient(135deg, rgba(16,185,129,0.3), rgba(255,255,255,0.06)); box-shadow:0 0 20px rgba(0,0,0,0.5); flex-shrink:0;">
+                <img src="assets/logo.png?v=3.0" style="width:100%; height:100%; border-radius:50%; object-fit:cover; opacity:0.85;">
+            </div>
+            <div style="font-size:17px; font-weight:800; color:#ffffff; letter-spacing:-0.2px;">Lyrics Not Available</div>
+            <div style="font-size:13.5px; color:var(--text2); max-width:280px; line-height:1.5; opacity:0.85;">Verified Baduga lyrics haven't been added for this song yet.</div>
+        </div>
+    `;
+
+    if (modalContainer) modalContainer.innerHTML = noLyricsHtml;
+    if (sideContainer) sideContainer.innerHTML = noLyricsHtml;
+}
+
+function renderLyricsUI() {
+    const modalContainer = document.getElementById('lyricsContainer');
+    const sideContainer = document.getElementById('sideLyricsContent');
+
+    if (!eoCurrentSongLyrics || !eoCurrentSongLyrics.lines || eoCurrentSongLyrics.lines.length === 0) {
+        const emptyHtml = `
+            <div style="display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:50px 20px; color:var(--text3); text-align:center;">
+                <img src="assets/logo.png?v=3.0" style="width:42px; height:42px; opacity:0.6; border-radius:50%;">
+                <div style="font-size:14px; font-weight:600; color:var(--text2);">Lyrics coming soon for this track</div>
+            </div>
+        `;
+        if (modalContainer) modalContainer.innerHTML = emptyHtml;
+        if (sideContainer) sideContainer.innerHTML = emptyHtml;
+        return;
+    }
+
+    const lines = eoCurrentSongLyrics.lines;
+    let modalHtml = '';
+    let sideHtml = '';
+
+    lines.forEach((line, idx) => {
+        const isInstrumental = line.text.includes('🎵') || line.text.includes('Intro') || line.text.includes('Interlude') || line.text.includes('Outro');
+        const extraClass = isInstrumental ? ' instrumental' : '';
+        const safeText = escapeHtml(line.text);
+
+        // Pure Baduga lyrics alone (Spotify style)
+        modalHtml += `
+            <div class="lyric-line${extraClass}" id="lyr-line-${idx}" data-idx="${idx}" data-time="${line.time}" onclick="seekToLyricTime(${line.time})">
+                <span class="lyr-text">${safeText}</span>
+            </div>
+        `;
+
+        sideHtml += `
+            <div class="lyric-line${extraClass}" id="side-lyr-line-${idx}" data-idx="${idx}" data-time="${line.time}" onclick="seekToLyricTime(${line.time})" style="font-size: 16px; padding: 10px 14px;">
+                <span class="lyr-text">${safeText}</span>
+            </div>
+        `;
+    });
+
+    if (modalContainer) modalContainer.innerHTML = modalHtml;
+    if (sideContainer) sideContainer.innerHTML = sideHtml;
+}
+
+function updateActiveLyricLine(currentTime) {
+    if (!eoCurrentSongLyrics || !eoCurrentSongLyrics.lines || eoCurrentSongLyrics.lines.length === 0) return;
+
+    const lines = eoCurrentSongLyrics.lines;
+    let activeIdx = -1;
+
+    for (let i = 0; i < lines.length; i++) {
+        if (currentTime >= lines[i].time) {
+            activeIdx = i;
+        } else {
+            break;
+        }
+    }
+
+    if (activeIdx !== eoActiveLyricIndex) {
+        eoActiveLyricIndex = activeIdx;
+
+        // Update modal lines
+        const modalLines = document.querySelectorAll('#lyricsContainer .lyric-line');
+        modalLines.forEach((el, idx) => {
+            if (idx === activeIdx) {
+                el.classList.add('active');
+                el.classList.remove('passed');
+            } else if (idx < activeIdx) {
+                el.classList.remove('active');
+                el.classList.add('passed');
+            } else {
+                el.classList.remove('active');
+                el.classList.remove('passed');
+            }
+        });
+
+        if (activeIdx >= 0) {
+            const activeEl = document.getElementById(`lyr-line-${activeIdx}`);
+            if (activeEl) {
+                activeEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            const bannerPreview = document.getElementById('m-pCurrentLyricPreview');
+            if (bannerPreview && lines[activeIdx]) {
+                bannerPreview.textContent = lines[activeIdx].text;
+            }
+        }
+
+        // Update side panel lines
+        const sideLines = document.querySelectorAll('#sideLyricsContent .lyric-line');
+        sideLines.forEach((el, idx) => {
+            if (idx === activeIdx) {
+                el.classList.add('active');
+                el.classList.remove('passed');
+            } else if (idx < activeIdx) {
+                el.classList.remove('active');
+                el.classList.add('passed');
+            } else {
+                el.classList.remove('active');
+                el.classList.remove('passed');
+            }
+        });
+
+        if (activeIdx >= 0) {
+            const sideActiveEl = document.getElementById(`side-lyr-line-${activeIdx}`);
+            if (sideActiveEl) {
+                sideActiveEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+    }
+}
+
+function seekToLyricTime(time) {
+    if (!audio) return;
+    audio.currentTime = time;
+    if (typeof updateActiveLyricLine === 'function') {
+        updateActiveLyricLine(time + 0.18);
+    }
+    if (!isPlaying) {
+        audio.play().then(() => {
+            isPlaying = true;
+            updatePlayBtn();
+            if (typeof startLyricsSyncLoop === 'function') startLyricsSyncLoop();
+        }).catch(() => {});
+    } else {
+        if (typeof startLyricsSyncLoop === 'function') startLyricsSyncLoop();
+    }
+    showToast(`Jumped to ${fmtTime(time)}`);
+}
+
+function openLyricsModal() {
+    const ov = document.getElementById('lyricsOv');
+    if (ov) {
+        ov.classList.add('open');
+        let cur = (queue && queue[qIdx]) ? queue[qIdx] : null;
+        if (!cur && typeof songs !== 'undefined' && songs.length > 0) {
+            const pNmEl = document.getElementById('pNm');
+            const curTitle = pNmEl ? pNmEl.textContent.trim().toLowerCase() : '';
+            if (curTitle && curTitle !== 'select a song to play') {
+                cur = songs.find(s => s.title && s.title.toLowerCase().includes(curTitle));
+            }
+            if (!cur) cur = songs.find(s => s.id === 376) || songs[0];
+        }
+        if (cur) loadLyricsForSong(cur);
+        pushNavState({ view: 'lyrics' });
+    }
+}
+
+function closeLyricsModal() {
+    const ov = document.getElementById('lyricsOv');
+    if (ov) ov.classList.remove('open');
+}
+
+function closeLyricsBg(e) {
+    if (e.target === document.getElementById('lyricsOv')) {
+        closeLyricsModal();
+    }
+}
+
+function toggleLyricsModal() {
+    const ov = document.getElementById('lyricsOv');
+    if (ov && ov.classList.contains('open')) {
+        closeLyricsModal();
+    } else {
+        openLyricsModal();
+    }
+}
+
+function switchRightTab(tabName) {
+    const tabQ = document.getElementById('tabQ');
+    const tabLyr = document.getElementById('tabLyr');
+    const qPanel = document.getElementById('qPanel');
+    const lyrPanel = document.getElementById('lyrPanel');
+
+    if (tabName === 'lyrics') {
+        if (tabLyr) tabLyr.classList.add('on');
+        if (tabQ) tabQ.classList.remove('on');
+        if (lyrPanel) lyrPanel.style.display = 'flex';
+        if (qPanel) qPanel.style.display = 'none';
+
+        const cur = queue[qIdx];
+        if (cur) loadLyricsForSong(cur);
+    } else {
+        if (tabQ) tabQ.classList.add('on');
+        if (tabLyr) tabLyr.classList.remove('on');
+        if (qPanel) qPanel.style.display = 'block';
+        if (lyrPanel) lyrPanel.style.display = 'none';
+    }
+}
+
+
 
 

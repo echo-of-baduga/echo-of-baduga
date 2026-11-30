@@ -1,11 +1,28 @@
-const CACHE_NAME = 'echo-baduga-v9';
+﻿const CACHE_NAME = 'echo-baduga-v45';
 const ASSETS = [
   'index.html',
+  'landing.css',
   'player.html',
   'app.js',
   'songs_array.js',
+  'supabase-js.js',
   'manifest.json',
-  'assets/logo.png'
+  'assets/logo.png',
+  'assets/favicon-32x32.png',
+  'assets/icon-192.png',
+  'assets/icon-512.png',
+  'assets/apple-touch-icon.png',
+  'assets/navaneeth.jpg',
+  'assets/beatzz.png',
+  'assets/bhajan.jpg',
+  'assets/devotional.jpg',
+  'assets/evergreen.jpg',
+  'assets/funeral.png',
+  'assets/hethaee.jpg',
+  'assets/love.jpg',
+  'assets/marriage.jpg',
+  'assets/melody.png',
+  'assets/upbeat_dance.png'
 ];
 
 self.addEventListener('install', (e) => {
@@ -31,16 +48,19 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Let the browser handle external database and streaming requests dynamically
+  // Let browser handle non-GET, local APIs, external streaming, and databases directly
   if (
+    e.request.method !== 'GET' ||
+    e.request.url.includes('/api/') ||
     e.request.url.includes('supabase.co') || 
     e.request.url.includes('catbox.moe') || 
-    e.request.url.includes('api.php')
+    e.request.url.includes('api.php') ||
+    e.request.url.includes('formsubmit.co')
   ) {
     return;
   }
   
-  // Network-First with Cache fallback
+  // Network-First with Cache fallback (ignore query string differences)
   e.respondWith(
     fetch(e.request)
       .then((response) => {
@@ -53,7 +73,15 @@ self.addEventListener('fetch', (e) => {
         return response;
       })
       .catch(() => {
-        return caches.match(e.request);
+        return caches.match(e.request, { ignoreSearch: true }).then((cachedResponse) => {
+          if (cachedResponse) return cachedResponse;
+          if (e.request.mode === 'navigate') {
+            return caches.match('player.html', { ignoreSearch: true });
+          }
+          if (e.request.destination === 'image') {
+            return caches.match('assets/logo.png');
+          }
+        });
       })
   );
 });

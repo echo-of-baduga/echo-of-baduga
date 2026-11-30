@@ -1,19 +1,87 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Echo of Baduga - Premium Baduga Music & Culture Platform</title>
+    <title>Echo of Baduga — Official Baduga Music, Culture & App</title>
     
     <!-- Primary SEO Meta Tags -->
-    <meta name="title" content="Echo of Baduga - Premium Baduga Music & Culture">
-    <meta name="description" content="Welcome to the Echo of Baduga. Stream 600+ authentic Baduga devotional, melody, love, evergreen, and sad songs from Nilgiris. Access the web player or download our Android App.">
-    <meta name="keywords" content="Echo of Baduga, Baduga music, Baduga songs, Nilgiri Hills music, Baduga app, download Baduga APK, Baduga culture">
-    <meta name="robots" content="index, follow">
+    <meta name="title" content="Echo of Baduga — Official Baduga Music, Culture & App">
+    <meta name="description" content="Echo of Baduga is the official home for Baduga music & Nilgiris culture. Stream 630+ authentic devotional, melody, love, evergreen, and traditional songs online or install the Android & Web App for offline listening.">
+    <meta name="keywords" content="Echo of Baduga, Baduga music, Baduga songs, Nilgiri Hills music, Baduga app, download Echo of Baduga app, Baduga devotional songs, Baduga culture">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
     <meta name="author" content="Echo of Baduga">
+    <link rel="canonical" href="https://echo-of-baduga.github.io/echo-of-baduga/">
 
-    <!-- Stylesheets -->
-    <link rel="stylesheet" href="landing.css">
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Echo of Baduga">
+    <meta property="og:title" content="Echo of Baduga — Stream 630+ Baduga Songs & Install App">
+    <meta property="og:description" content="Stream authentic Baduga devotional, melody, love, evergreen, and folk songs. Access the Web Player or install the Android App with offline downloads.">
+    <meta property="og:image" content="assets/icon-512.png">
+    <meta property="og:url" content="https://echo-of-baduga.github.io/echo-of-baduga/">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Echo of Baduga — Official Baduga Music & App">
+    <meta name="twitter:description" content="Stream 630+ Baduga songs online or install the Android App for offline listening.">
+    <meta name="twitter:image" content="assets/icon-512.png">
+
+    <!-- Google Rich Sitelinks & Structured Data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "name": "Echo of Baduga",
+          "alternateName": ["Echo Baduga", "Echo of Baduga App", "Echo of Baduga Music"],
+          "url": "https://echo-of-baduga.github.io/echo-of-baduga/",
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "https://echo-of-baduga.github.io/echo-of-baduga/player.html?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Echo of Baduga",
+          "operatingSystem": "Android, Web, iOS, Windows",
+          "applicationCategory": "MusicApplication",
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "INR"
+          },
+          "description": "Stream 630+ authentic Baduga songs across Devotional, Melody, Love, Evergreen, Bhajan, and Folk genres with offline downloads."
+        },
+        {
+          "@type": "Organization",
+          "name": "Echo of Baduga",
+          "email": "echoofbadugaa@gmail.com",
+          "logo": "https://echo-of-baduga.github.io/echo-of-baduga/assets/icon-512.png",
+          "sameAs": [
+            "https://www.instagram.com/echo_of_baduga/",
+            "https://www.instagram.com/_navanee_/"
+          ]
+        }
+      ]
+    }
+    </script>
+
+    <!-- High Definition App Icons & Favicons -->
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="assets/icon-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/icon-512.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#10b981">
+
+    <!-- Fonts & Stylesheets -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="landing.css?v=2.5">
 </head>
 <body>
 
@@ -27,10 +95,13 @@
             
             <nav>
                 <ul class="nav-menu" id="navMenu">
-                    <li><a href="#features" class="nav-link">Features</a></li>
+                    <li><a href="#hero" class="nav-link">Home</a></li>
                     <li><a href="#founder" class="nav-link">About Us</a></li>
-                    <li><a href="#faq" class="nav-link">FAQs</a></li>
-                    <li><a href="#contact" class="nav-link">Support</a></li>
+                    <li><a href="#features" class="nav-link">Features</a></li>
+                    <li><a href="#contact" class="nav-link">Contact</a></li>
+                    <li><a href="#faq" class="nav-link">FAQ</a></li>
+                    <li><a href="javascript:void(0)" onclick="openLegalModal('terms')" class="nav-link">Terms</a></li>
+                    <li><a href="javascript:void(0)" onclick="openLegalModal('privacy')" class="nav-link">Privacy</a></li>
                 </ul>
             </nav>
             
@@ -52,27 +123,27 @@
     <!-- ── 2. HERO SECTION ── -->
     <section class="hero-section" id="hero">
         <div class="hero-content">
-            <div class="badge">
-                <span class="badge-dot"></span>
-                <span>Version 1.0 Live</span>
+            <div class="editorial-eyebrow">
+                <span class="eyebrow-line"></span>
+                <span>WE'RE LIVE!</span>
             </div>
             
-            <h1 class="hero-title">
-                Feel the Nilgiris,<br>
-                Stream the <span class="gradient-text">Echo</span>
+            <h1 class="hero-title hero-serif">
+                Welcome to Echo of Baduga!<br>
+                Your all-in-one platform for Baduga Music, Devotional, Melody, Culture &amp; Offline Streaming!
             </h1>
             
             <p class="hero-description">
-                Echo of Baduga is the ultimate home for authentic music, stories, and heritage from the Nilgiri Hills. Stream over 600+ traditional devotional, evergreen, love, melody, and sad tracks in high fidelity.
+                Stream 630+ authentic Baduga devotional, evergreen, love, wedding, and folk tracks from the Nilgiri Hills in high fidelity — online or offline.
             </p>
             
             <div class="hero-actions">
-                <a href="player.html" class="btn-primary">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                    <span>Access Web Player</span>
+                <a href="player.html" class="btn-web-platform">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+                    <span>Access Web Platform</span>
                 </a>
-                <button class="btn-secondary" onclick="downloadApkPrompt()">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                <button class="btn-android-app" onclick="downloadApkPrompt()">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
                     <span>Download Android App</span>
                 </button>
             </div>
@@ -226,7 +297,7 @@
         <div class="about-card">
             <div class="founder-photo-wrapper">
                 <div class="founder-photo-glow"></div>
-                <img src="assets/navaneeth.jpg" alt="Navaneeth" class="founder-photo">
+                <img src="assets/navaneeth.jpg?v=2.2" alt="Navaneeth" class="founder-photo">
             </div>
             
             <div class="about-details">
@@ -239,8 +310,14 @@
                 </p>
                 
                 <div class="about-socials">
+                    <a href="https://www.instagram.com/echo_of_baduga/" target="_blank" rel="noopener" class="social-pill">
+                        <span>📸 Official: @echo_of_baduga</span>
+                    </a>
                     <a href="https://www.instagram.com/_navanee_/" target="_blank" rel="noopener" class="social-pill">
-                        <span>📸 Follow on Instagram</span>
+                        <span>📸 Personal: @_navanee_</span>
+                    </a>
+                    <a href="mailto:echoofbadugaa@gmail.com" class="social-pill">
+                        <span>✉️ echoofbadugaa@gmail.com</span>
                     </a>
                 </div>
             </div>
@@ -308,8 +385,16 @@
             
             <div class="contact-meta">
                 <div class="meta-row">
-                    <div class="meta-icon">✉</div>
-                    <span>echoofbaduga@gmail.com</span>
+                    <div class="meta-icon">✉️</div>
+                    <a href="mailto:echoofbadugaa@gmail.com" style="color:inherit; text-decoration:none; font-weight:600;">echoofbadugaa@gmail.com</a>
+                </div>
+                <div class="meta-row">
+                    <div class="meta-icon">📸</div>
+                    <span>Official: <a href="https://www.instagram.com/echo_of_baduga/" target="_blank" rel="noopener" style="color:var(--primary); font-weight:700; text-decoration:none;">@echo_of_baduga</a></span>
+                </div>
+                <div class="meta-row">
+                    <div class="meta-icon">👤</div>
+                    <span>Personal: <a href="https://www.instagram.com/_navanee_/" target="_blank" rel="noopener" style="color:var(--primary); font-weight:700; text-decoration:none;">@_navanee_</a></span>
                 </div>
                 <div class="meta-row">
                     <div class="meta-icon">📍</div>
@@ -522,23 +607,36 @@
             setVisualState('paused');
         });
 
-        // ── APK DOWNLOAD SIMULATED ALERT (PREVENT 404 BROKEN PAGE) ──
-        function downloadApkPrompt() {
-            // Attempt to head-fetch the APK file to check if it exists in the folder
-            fetch('app-release.apk', { method: 'HEAD' })
-                .then(res => {
-                    // Locally on file://, success status is typically 0 or 200
-                    const exists = res.ok || res.status === 200 || res.status === 0;
-                    if (exists) {
-                        triggerApkDownload();
-                    } else {
-                        openLegalModal('apk');
+        // ── ANDROID & WEB APP INSTALL / APK DOWNLOAD HANDLER ──
+        window._landingInstallPrompt = null;
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            window._landingInstallPrompt = e;
+        });
+
+        async function downloadApkPrompt() {
+            // 1. If native browser PWA install prompt is ready, trigger it immediately
+            if (window._landingInstallPrompt) {
+                try {
+                    window._landingInstallPrompt.prompt();
+                    const choice = await window._landingInstallPrompt.userChoice;
+                    if (choice && choice.outcome === 'accepted') {
+                        window._landingInstallPrompt = null;
+                        showToast("success", "Installing Echo of Baduga App...");
+                        return;
                     }
-                })
-                .catch(() => {
-                    // Fetch failed (network error on file:// means file is missing)
-                    openLegalModal('apk');
-                });
+                } catch (e) {}
+            }
+            // 2. Otherwise check if an APK file is hosted alongside the site
+            try {
+                const res = await fetch('app-release.apk', { method: 'HEAD' });
+                if (res.ok && res.status === 200) {
+                    triggerApkDownload();
+                    return;
+                }
+            } catch (e) {}
+            // 3. Open clean App Install modal with 1-tap Web App Install link
+            openLegalModal('apk');
         }
 
         function triggerApkDownload() {
@@ -593,17 +691,14 @@
             const message = document.getElementById('formMessage').value;
             
             const payload = {
+                action: 'feedback',
                 type: formType,
                 name: name,
                 email: email,
-                message: message,
-                user_id: 0
+                message: message
             };
-            
-            const isLocalFile = window.location.protocol === 'file:';
-            const endpoint = isLocalFile ? 'http://localhost/echobaduga/api/api.php?action=contact' : 'api/api.php?action=contact';
 
-            fetch(endpoint, {
+            fetch('/api/feedback', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -616,22 +711,16 @@
                 submitBtn.innerHTML = originalBtnHtml;
                 
                 if (data.success) {
-                    showToast("success", formType === 'contact' ? "Support message sent successfully!" : "Bug report submitted successfully!");
+                    showToast("success", formType === 'contact' ? "Message sent! We'll reply at echoofbadugaa@gmail.com." : "Bug report submitted! Thank you.");
                     document.getElementById('supportForm').reset();
                 } else {
-                    showToast("error", data.error || "Something went wrong. Please try again.");
+                    showToast("error", data.error || "Something went wrong. Please email echoofbadugaa@gmail.com.");
                 }
             })
-            .catch(err => {
+            .catch(() => {
                 submitBtn.disabled = false;
                 submitBtn.innerHTML = originalBtnHtml;
-                
-                if (isLocalFile) {
-                    showToast("success", `Demo Mode: Message simulated! (${formType === 'contact' ? 'Support mail' : 'Bug ticket'} is ready to deliver in production)`);
-                    document.getElementById('supportForm').reset();
-                } else {
-                    showToast("error", "Network connection failed. Please verify that your Apache/XAMPP server is running.");
-                }
+                showToast("error", "Could not reach server. Email us directly at echoofbadugaa@gmail.com.");
             });
         }
 
@@ -690,16 +779,16 @@
                 `
             },
             apk: {
-                title: "Android App Download Setup",
+                title: "Install Echo of Baduga App",
                 body: `
-                    <h4>Local Setup Instructions</h4>
-                    <p>You are previewing this website locally from your hard drive. To make the APK download work on your computer:</p>
-                    <ol style="margin-left: 1.5rem; margin-top: 0.5rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
-                        <li>Build your release APK in Android Studio (<strong>Build -> Build Bundle(s) / APK(s) -> Build APK(s)</strong>).</li>
-                        <li>Copy the generated <code>app-release.apk</code> file (from <code>android/app/build/outputs/apk/release/</code>) into your project root folder: <br><code style="background:rgba(255,255,255,0.05); padding:2px 6px; border-radius:4px; font-size:11px; word-break:break-all;">c:\\Users\\ELCOT\\Desktop\\echo of badaga\\</code></li>
-                        <li>Ensure it is named exactly <strong><code>app-release.apk</code></strong>.</li>
+                    <h4>1-Tap Install on Android, iPhone &amp; Desktop</h4>
+                    <p>Install <strong>Echo of Baduga</strong> directly onto your phone's home screen with HD app icon, offline song downloads, and full-screen playback:</p>
+                    <ol style="margin-left: 1.5rem; margin-top: 0.75rem; margin-bottom: 1.25rem; display: flex; flex-direction: column; gap: 0.55rem;">
+                        <li><strong>Android (Chrome):</strong> Open the Web Player, tap <strong>⋮ Menu &rarr; Install app</strong> (or tap the green <strong>App</strong> button).</li>
+                        <li><strong>iPhone / iPad (Safari):</strong> Tap <strong>Share &#8593; &rarr; Add to Home Screen</strong>.</li>
+                        <li><strong>Desktop (Chrome / Edge):</strong> Click the <strong>&#8853; Install</strong> icon in the address bar.</li>
                     </ol>
-                    <p>Once you place the file there, clicking this button again will automatically download your Android app directly!</p>
+                    <a href="player.html?install=1" style="display:inline-flex; align-items:center; justify-content:center; gap:8px; width:100%; padding:13px 18px; border-radius:10px; background:linear-gradient(135deg,#10b981,#059669); color:#fff; font-weight:700; text-decoration:none; text-align:center;">Open Web Player &amp; Install App</a>
                 `
             }
         };
