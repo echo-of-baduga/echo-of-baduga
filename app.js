@@ -137,15 +137,6 @@ const defaultDatabaseUsers = [
         password: 'Navanee@123',
         initial: 'N',
         role: 'admin'
-    },
-    {
-        id: 1002,
-        name: 'Navaneeth',
-        email: 'navaneethm719@gmail.com',
-        mobile: '+919876543210',
-        password: 'Navanee@123',
-        initial: 'N',
-        role: 'admin'
     }
 ];
 
