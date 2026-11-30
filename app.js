@@ -643,7 +643,7 @@ function getGenreThemeColor(genre) {
 // ── ADVANCED WEB MEDIA SESSION (LOCK SCREEN & NOTIFICATION) ──
 let mediaSessionHandlersRegistered = false;
 
-function updateMediaSession(song) {
+function updateMediaSession(song, forcedState) {
     if (!song) return;
     if ('mediaSession' in navigator) {
         try {
@@ -664,12 +664,13 @@ function updateMediaSession(song) {
                 ]
             });
             
-            navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+            const state = forcedState || (isPlaying || !audio.paused ? 'playing' : 'paused');
+            navigator.mediaSession.playbackState = state;
             
             // Sync App Badge counter on supported mobile browsers
             if ('setAppBadge' in navigator) {
                 try {
-                    if (isPlaying) {
+                    if (state === 'playing') {
                         navigator.setAppBadge(1).catch(() => {});
                     } else {
                         navigator.clearAppBadge().catch(() => {});
@@ -678,7 +679,7 @@ function updateMediaSession(song) {
             }
 
             setupMediaSessionHandlers();
-            updatePositionState();
+            updatePositionState(true);
         } catch (e) {
             console.warn("Failed to update media session:", e);
         }
@@ -697,11 +698,23 @@ function setupMediaSessionHandlers() {
         };
 
         setAction('play', () => {
-            if (!isPlaying) togPlay();
+            window._userPaused = false;
+            if (audio.paused) {
+                if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+                audio.play().then(() => {
+                    isPlaying = true;
+                    updatePlayBtn();
+                    if (queue[qIdx]) updateMediaSession(queue[qIdx], 'playing');
+                }).catch(() => {});
+            }
             vibrateMobile(10);
         });
         setAction('pause', () => {
-            if (isPlaying) togPlay();
+            window._userPaused = true;
+            audio.pause();
+            isPlaying = false;
+            updatePlayBtn();
+            if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
             vibrateMobile(10);
         });
         setAction('previoustrack', () => {
@@ -715,22 +728,23 @@ function setupMediaSessionHandlers() {
         setAction('seekto', (details) => {
             if (details.seekTime !== undefined && audio.duration) {
                 audio.currentTime = details.seekTime;
-                updatePositionState();
+                updatePositionState(true);
             }
         });
         setAction('seekbackward', (details) => {
             const skip = details.seekOffset || 10;
             audio.currentTime = Math.max(audio.currentTime - skip, 0);
-            updatePositionState();
+            updatePositionState(true);
             vibrateMobile(10);
         });
         setAction('seekforward', (details) => {
             const skip = details.seekOffset || 10;
             audio.currentTime = Math.min(audio.currentTime + skip, audio.duration || Infinity);
-            updatePositionState();
+            updatePositionState(true);
             vibrateMobile(10);
         });
         setAction('stop', () => {
+            window._userPaused = true;
             audio.pause();
             audio.currentTime = 0;
             isPlaying = false;
@@ -2185,12 +2199,20 @@ function playAll(ids) {
     renderQueue();
 }
 
+let activePlayToken = 0;
+function canUseProxy() {
+    const h = window.location.hostname || '';
+    return window.location.protocol.startsWith('http') &&
+        !h.includes('github.io') &&
+        !h.includes('localhost'); // Only local dev proxy or when explicitly needed
+}
+
 async function loadAndPlay(song) {
     if (!song) return;
 
     // Offline check: Only allow downloaded songs if offline
     if (!navigator.onLine && !downloadedIds.includes(song.id)) {
-        showToast('⚠️ Internet connection required to play this song offline');
+        showToast('Internet connection required to play this song');
         return;
     }
 
@@ -2198,6 +2220,9 @@ async function loadAndPlay(song) {
         showToast('Preparing audio track...');
         return;
     }
+
+    const playToken = ++activePlayToken;
+    window._userPaused = false;
 
     // Update listening history (recent) if enabled
     const historyEnabled = eo_localStorage.getItem('eo_history_enabled') !== 'off';
@@ -2208,7 +2233,7 @@ async function loadAndPlay(song) {
         eo_localStorage.setItem('eo_recent', JSON.stringify(recentIds));
     }
 
-    // Update player UI
+    // Update player UI immediately for snappy feel
     const pArt = document.getElementById('pArt');
     const pAr = document.getElementById('pAr');
     const pLk = document.getElementById('pLk');
@@ -2216,7 +2241,6 @@ async function loadAndPlay(song) {
 
     if (pArt) { pArt.innerHTML = '<img src="assets/logo.png" alt="Cover" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;">'; pArt.classList.add('spin'); }
     
-    // Set running title marquee
     const cleanT = cleanSongTitle(song.title);
     const pNm = document.getElementById('pNm');
     if (pNm) pNm.textContent = cleanT;
@@ -2226,7 +2250,15 @@ async function loadAndPlay(song) {
     if (pLk) pLk.classList.toggle('on', likedIds.includes(song.id));
     if (pDl) pDl.classList.toggle('on', downloadedIds.includes(song.id));
 
-    // Show song alert if enabled
+    isPlaying = true;
+    isBuffering = true;
+    updatePlayBtn();
+    updateNowPlaying();
+    renderQueue();
+    document.title = `${cleanSongTitle(song.title)} — Echo of Baduga`;
+    syncMobilePlayer();
+    updateMediaSession(song, 'playing');
+
     const songAlertsEnabled = eo_localStorage.getItem('eo_alerts') !== 'off';
     if (songAlertsEnabled) {
         showSongAlert(song);
@@ -2238,21 +2270,30 @@ async function loadAndPlay(song) {
         activeBlobUrl = null;
     }
 
-    // Check for offline download Blob url
+    // Check for offline download Blob url first
     let playbackUrl = getAudioUrl(song.file_url);
+    let isOfflineBlob = false;
     if (downloadedIds.includes(song.id)) {
         const offlineUrl = await getOfflineUrl(song.id);
+        if (playToken !== activePlayToken) return;
         if (offlineUrl) {
             playbackUrl = offlineUrl;
             activeBlobUrl = offlineUrl;
+            isOfflineBlob = true;
         }
     }
 
-    // Store raw playback URL so EQ can seamlessly switch to CORS proxy only when engaged
     window._currentRawAudioUrl = playbackUrl;
 
-    // Use CORS proxy for remote streams so real-time AnalyserNode + EQ work seamlessly while bypassGain preserves 100% pure audio
-    if (playbackUrl.startsWith('http://') || playbackUrl.startsWith('https://')) {
+    // Stream directly from fast CDN by default (works on GitHub Pages, Android APK, and keeps native lock-screen audio alive!).
+    // Only use proxy when Equalizer is explicitly ON and running on a backend-enabled host.
+    const useProxy = !isOfflineBlob && eqEnabled && (
+        window.location.hostname === '127.0.0.1' ||
+        window.location.hostname === 'localhost' ||
+        window.location.hostname.includes('trycloudflare.com')
+    );
+
+    if (useProxy && (playbackUrl.startsWith('http://') || playbackUrl.startsWith('https://'))) {
         audio.crossOrigin = 'anonymous';
         audio.src = '/api/audio-proxy?url=' + encodeURIComponent(playbackUrl);
     } else {
@@ -2261,42 +2302,38 @@ async function loadAndPlay(song) {
     }
     audio.muted = false;
     if (audio.volume === 0) audio.volume = 0.8;
-    audio.load();
 
-    if (typeof initAudioContext === 'function') initAudioContext();
+    // Attach Web Audio API only for offline blobs or when Equalizer is enabled (avoids screen-lock suspension on mobile!)
+    if ((eqEnabled || isOfflineBlob) && typeof initAudioContext === 'function') {
+        initAudioContext();
+    }
     if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
     }
 
     audio.play().then(() => {
+        if (playToken !== activePlayToken) return;
         isPlaying = true;
+        isBuffering = false;
         updatePlayBtn();
         if (pArt) pArt.classList.add('spin');
+        updateMediaSession(song, 'playing');
     }).catch(err => {
-        console.warn('Playback notice:', err.message);
-        isPlaying = false;
-        updatePlayBtn();
+        if (playToken !== activePlayToken || err.name === 'AbortError') return;
+        console.warn('Playback notice:', err.name, err.message);
         if (err.name === 'NotAllowedError') {
+            isPlaying = false;
+            isBuffering = false;
+            updatePlayBtn();
             showToast('Tap play to start audio');
-        } else {
-            showToast('Connecting to audio stream...');
+        } else if (audio.src.includes('/api/audio-proxy') && window._currentRawAudioUrl) {
+            // Instant silent fallback to direct CDN stream if proxy had an issue
+            audio.removeAttribute('crossOrigin');
+            audio.src = window._currentRawAudioUrl;
+            audio.play().catch(() => {});
         }
     });
 
-    // Update now-playing highlights
-    updateNowPlaying();
-    renderQueue();
-
-    // Update document title
-    document.title = `${cleanSongTitle(song.title)} — Echo of Baduga`;
-
-    // Sync mobile player
-    syncMobilePlayer();
-
-    // Update Media Session for lock screen & notifications
-    updateMediaSession(song);
-
-    // Load and sync lyrics for song
     if (typeof loadLyricsForSong === 'function') {
         loadLyricsForSong(song);
     }
@@ -2304,29 +2341,29 @@ async function loadAndPlay(song) {
 
 function togPlay() {
     if (!audio.src || audio.src === window.location.href) {
-        // No song loaded, play first in queue
         if (queue.length > 0) {
             loadAndPlay(queue[qIdx]);
         }
         return;
     }
 
-    if (audio.src && (audio.src.startsWith('http://') || audio.src.startsWith('https://')) && !audio.src.includes('/api/audio-proxy')) {
-        const rawUrl = window._currentRawAudioUrl || audio.src;
-        audio.crossOrigin = 'anonymous';
-        audio.src = '/api/audio-proxy?url=' + encodeURIComponent(rawUrl);
-    }
-    if (typeof initAudioContext === 'function') initAudioContext();
     if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
     }
 
     if (isPlaying) {
+        window._userPaused = true;
         audio.pause();
         isPlaying = false;
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
     } else {
-        audio.play().catch(() => showToast('Tap play to start'));
+        window._userPaused = false;
         isPlaying = true;
+        audio.play().then(() => {
+            if (queue[qIdx]) updateMediaSession(queue[qIdx], 'playing');
+        }).catch(err => {
+            if (err && err.name !== 'AbortError') showToast('Tap play to start');
+        });
     }
     updatePlayBtn();
 }
@@ -2486,15 +2523,15 @@ audio.addEventListener('seeked', () => {
 });
 
 audio.addEventListener('ended', () => {
-    isPlaying = false;
-    updatePlayBtn();
-
     if (repeatOn) {
         audio.currentTime = 0;
-        audio.play();
         isPlaying = true;
-        updatePlayBtn();
+        audio.play().then(() => {
+            updatePlayBtn();
+            if (queue[qIdx]) updateMediaSession(queue[qIdx], 'playing');
+        }).catch(() => {});
     } else {
+        isPlaying = true;
         nextT();
     }
 });
@@ -2505,13 +2542,29 @@ audio.addEventListener('waiting', () => {
 });
 
 audio.addEventListener('playing', () => {
+    isPlaying = true;
     isBuffering = false;
+    window._userPaused = false;
     updatePlayBtn();
     requestWakeLock();
+    if (queue[qIdx]) {
+        updateMediaSession(queue[qIdx], 'playing');
+    }
+    startVisualizer();
 });
 
 audio.addEventListener('pause', () => {
     releaseWakeLock();
+    if (!audio.ended) {
+        // Sync lock screen state only when paused (explicit or OS audio focus loss)
+        if ('mediaSession' in navigator) {
+            navigator.mediaSession.playbackState = 'paused';
+        }
+        if (window._userPaused) {
+            isPlaying = false;
+            updatePlayBtn();
+        }
+    }
 });
 
 audio.addEventListener('canplay', () => {
@@ -2527,16 +2580,32 @@ audio.addEventListener('loadstart', () => {
 let errorStreak = 0;
 audio.addEventListener('error', (e) => {
     console.warn('Audio error:', e);
-    errorStreak++;
-    if (errorStreak > 3) {
-        showToast('Playback error. Please check your internet connection. ⚠️');
-        errorStreak = 0;
+    // Automatic instant direct fallback if /api/audio-proxy failed (e.g. GitHub Pages or APK)
+    if (audio.src && audio.src.includes('/api/audio-proxy') && window._currentRawAudioUrl) {
+        audio.removeAttribute('crossOrigin');
+        audio.src = window._currentRawAudioUrl;
+        if (!window._userPaused) audio.play().catch(() => {});
         return;
     }
-    showToast('Failed to play track. Trying next song... ⚠️');
+    if (!navigator.onLine) {
+        showToast('Offline: Only downloaded songs can play without internet');
+        isPlaying = false;
+        isBuffering = false;
+        updatePlayBtn();
+        return;
+    }
+    errorStreak++;
+    if (errorStreak > 3) {
+        showToast('Playback error. Please check your internet connection.');
+        errorStreak = 0;
+        isPlaying = false;
+        isBuffering = false;
+        updatePlayBtn();
+        return;
+    }
     setTimeout(() => {
-        nextT();
-    }, 2000);
+        if (!window._userPaused) nextT();
+    }, 1200);
 });
 
 audio.addEventListener('play', () => {
@@ -2801,6 +2870,12 @@ async function toggleDownloadSong(id, el) {
 
         try {
             await deleteSongBlob(id);
+            if ('caches' in window && song.file_url) {
+                try {
+                    const cache = await caches.open('echo-offline-songs-v1');
+                    await cache.delete(getAudioUrl(song.file_url));
+                } catch (ce) {}
+            }
             downloadedIds = downloadedIds.filter(x => x !== id);
             eo_localStorage.setItem('eo_downloads', JSON.stringify(downloadedIds));
             showToast(`"${title}" removed from downloads`);
@@ -2833,44 +2908,63 @@ async function toggleDownloadSong(id, el) {
         const dlUrl = (rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))
             ? ('/api/audio-proxy?url=' + encodeURIComponent(rawUrl))
             : rawUrl;
-        let response = await fetch(dlUrl);
-        if (!response.ok && dlUrl !== rawUrl) {
-            response = await fetch(rawUrl);
-        }
-        if (!response.ok) throw new Error('Network error');
-
-        const contentLength = response.headers.get('content-length');
-        let blob;
-
-        if (!contentLength || !response.body) {
-            blob = await response.blob();
-        } else {
-            const total = parseInt(contentLength, 10);
-            const reader = response.body.getReader();
-            let receivedLength = 0;
-            const chunks = [];
-
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                
-                chunks.push(value);
-                receivedLength += value.length;
-                
-                const percent = Math.round((receivedLength / total) * 100);
-                showProgressToast(title, percent);
+        let savedViaCache = false;
+        let response = null;
+        try {
+            response = await fetch(dlUrl);
+            if (!response.ok && dlUrl !== rawUrl) {
+                response = await fetch(rawUrl);
             }
-
-            const chunksAll = new Uint8Array(receivedLength);
-            let position = 0;
-            for (let chunk of chunks) {
-                chunksAll.set(chunk, position);
-                position += chunk.length;
-            }
-            blob = new Blob([chunksAll]);
+        } catch (netE) {
+            response = null;
         }
 
-        await saveSongBlob(id, blob);
+        if (!response || !response.ok) {
+            // Static-host fallback (e.g. GitHub Pages): store offline in Cache Storage via no-cors
+            if ('caches' in window && rawUrl.startsWith('http')) {
+                const opaqueRes = await fetch(rawUrl, { mode: 'no-cors' });
+                const cache = await caches.open('echo-offline-songs-v1');
+                await cache.put(rawUrl, opaqueRes);
+                savedViaCache = true;
+            } else {
+                throw new Error('Network error');
+            }
+        }
+
+        if (!savedViaCache) {
+            const contentLength = response.headers.get('content-length');
+            let blob;
+
+            if (!contentLength || !response.body) {
+                blob = await response.blob();
+            } else {
+                const total = parseInt(contentLength, 10);
+                const reader = response.body.getReader();
+                let receivedLength = 0;
+                const chunks = [];
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    chunks.push(value);
+                    receivedLength += value.length;
+                    
+                    const percent = Math.round((receivedLength / total) * 100);
+                    showProgressToast(title, percent);
+                }
+
+                const chunksAll = new Uint8Array(receivedLength);
+                let position = 0;
+                for (let chunk of chunks) {
+                    chunksAll.set(chunk, position);
+                    position += chunk.length;
+                }
+                blob = new Blob([chunksAll]);
+            }
+
+            await saveSongBlob(id, blob);
+        }
 
         downloadedIds.push(id);
         eo_localStorage.setItem('eo_downloads', JSON.stringify(downloadedIds));
@@ -3634,6 +3728,11 @@ function initAudioContext() {
     try {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
         audioCtx = new AudioContextClass();
+        audioCtx.onstatechange = () => {
+            if (isPlaying && !window._userPaused && audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        };
         
         audioSource = audioCtx.createMediaElementSource(audio);
         

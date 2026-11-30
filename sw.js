@@ -1,4 +1,4 @@
-﻿const CACHE_NAME = 'echo-baduga-v46';
+﻿const CACHE_NAME = 'echo-baduga-v48';
 const ASSETS = [
   'index.html',
   'landing.css',
@@ -48,12 +48,23 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  // Serve explicitly downloaded offline songs from Cache Storage when available
+  if (e.request.url.includes('catbox.moe')) {
+    e.respondWith(
+      caches.open('echo-offline-songs-v1').then((cache) => {
+        return cache.match(e.request.url).then((cached) => {
+          return cached || fetch(e.request);
+        });
+      })
+    );
+    return;
+  }
+
   // Let browser handle non-GET, local APIs, external streaming, and databases directly
   if (
     e.request.method !== 'GET' ||
     e.request.url.includes('/api/') ||
     e.request.url.includes('supabase.co') || 
-    e.request.url.includes('catbox.moe') || 
     e.request.url.includes('api.php') ||
     e.request.url.includes('formsubmit.co')
   ) {
