@@ -1,6 +1,7 @@
-﻿const CACHE_NAME = 'echo-baduga-v44';
+﻿const CACHE_NAME = 'echo-baduga-v45';
 const ASSETS = [
   'index.html',
+  'landing.css',
   'player.html',
   'app.js',
   'songs_array.js',
@@ -47,8 +48,10 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
-  // Let browser handle external streaming, database, and form APIs directly
+  // Let browser handle non-GET, local APIs, external streaming, and databases directly
   if (
+    e.request.method !== 'GET' ||
+    e.request.url.includes('/api/') ||
     e.request.url.includes('supabase.co') || 
     e.request.url.includes('catbox.moe') || 
     e.request.url.includes('api.php') ||
